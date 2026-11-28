@@ -12,6 +12,8 @@
 ![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white)
 [![Stars](https://img.shields.io/github/stars/70ngas/Barra?style=social)](https://github.com/70ngas/Barra/stargazers) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
+Descarga el instalador (`Barra_0.1.0_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
+
 <img src="docs/assets/hero.png" width="100%" alt="Vista de Barra con sus módulos" />
 
 <img src="docs/assets/barra.png" width="100%" alt="La barra con sus módulos" />
