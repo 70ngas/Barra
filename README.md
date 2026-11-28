@@ -10,11 +10,16 @@
 ![Tauri](https://img.shields.io/badge/Tauri-2.12-24C8DB?logo=tauri&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white)
-[![Stars](https://img.shields.io/github/stars/70ngas/Barra?style=social)](https://github.com/70ngas/Barra/stargazers)
+[![Stars](https://img.shields.io/github/stars/70ngas/Barra?style=social)](https://github.com/70ngas/Barra/stargazers) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 <img src="docs/assets/hero.png" width="100%" alt="Vista de Barra con sus módulos" />
 
 </div>
+
+## English
+
+Barra is a floating dock for Windows 10/11 that lives alongside your taskbar and puts what you check every day at the edge of your screen: an AI assistant, voice dictation, music controls, system stats, calendar, tasks, notes, weather and more. No account, no telemetry — everything runs locally.
+Download the installer (`Barra_0.1.0_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
 
 ## ¿Qué es?
 
