@@ -13,6 +13,10 @@ calendar.json
 selected_modules.txt
 *.log
 
+# Documentos de uso local
+COMANDOS.txt
+FASES.md
+
 # Editores y sistema
 .vscode/
 .idea/
