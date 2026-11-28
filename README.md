@@ -56,7 +56,7 @@ Los módulos muestran información **en vivo** y se pueden añadir, quitar y reo
 
 ## Instalación
 
-1. Descarga el instalador (`Barra_0.1.0_x64-setup.exe`) desde **Releases**.
+1. Descarga el instalador (`Barra_0.1.0_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
 2. Ejecútalo: se instala para el usuario actual, sin necesidad de administrador.
 3. El asistente te permite **elegir los módulos** antes de terminar.
 4. Abre Barra desde el menú Inicio o el acceso directo del escritorio.
