@@ -14,6 +14,9 @@
 
 <img src="docs/assets/hero.png" width="100%" alt="Vista de Barra con sus módulos" />
 
+<img src="docs/assets/barra.png" width="100%" alt="La barra con sus módulos" />
+<sub>La barra con sus módulos: asistente, música, sistema, eventos, tareas y clima</sub>
+
 </div>
 
 ## English
