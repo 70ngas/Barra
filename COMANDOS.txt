@@ -1,0 +1,104 @@
+BARRA-APP - COMANDOS ÚTILES
+============================
+
+RUTA DEL PROYECTO (ojo: tiene espacios, siempre entre comillas):
+  C:\Users\70ngas\Downloads\Proyecto Barra-App\barra-app
+
+En PowerShell, para entrar:
+  cd "C:\Users\70ngas\Downloads\Proyecto Barra-App\barra-app"
+
+Comprobar que estás en la carpeta correcta:
+  Get-Location
+  Test-Path package.json        -> debe dar True
+
+
+1) PROBAR LA APP (modo desarrollo)
+----------------------------------
+  cd "C:\Users\70ngas\Downloads\Proyecto Barra-App\barra-app"
+  npm run tauri dev
+
+  - Compila Rust y abre la barra.
+  - Mientras esté esta terminal abierta, la app sigue corriendo.
+  - Si cierras la terminal, se cierra la app (eso es normal en dev).
+  - Recarga automáticamente al cambiar archivos (hot reload).
+
+  Verificación rápida del frontend:
+    npm run build
+
+
+2) LIMPIAR COMPILACIÓN (si hay errores extraños)
+------------------------------------------------
+  cd "C:\Users\70ngas\Downloads\Proyecto Barra-App\barra-app\src-tauri"
+  cargo clean
+  cd ..
+  npm run tauri dev
+
+
+3) CONSTRUIR EL INSTALADOR (NSIS)
+---------------------------------
+  IMPORTANTE: Kaspersky debe estar en pausa o con la exclusión guardada:
+    C:\Users\70ngas\Downloads\Proyecto Barra-App\barra-app\src-tauri\target
+
+  cd "C:\Users\70ngas\Downloads\Proyecto Barra-App\barra-app"
+  npm run tauri build
+
+  El instalador sale en:
+    src-tauri\target\release\bundle\nsis\Barra_0.1.0_x64-setup.exe
+
+  El asistente permite elegir módulos y la selección se guarda en:
+    %LOCALAPPDATA%\Barra\selected_modules.txt
+  La app la lee en el primer inicio (solo si no había preferencias guardadas).
+
+  Después: reactiva Kaspersky e instala el EXE. Ya no hace falta la terminal.
+
+  Nota: el MSI que había instalado antes es viejo (24/11). El nuevo instalador
+  es NSIS e incluye todas las fases 1-4.
+
+
+4) DIAGNÓSTICO (opcional)
+-------------------------
+  Ver entorno y configuración de Tauri:
+    npx tauri info
+
+  Ver dependencias de Cargo sin compilar:
+    cargo metadata --no-deps --format-version 1
+    (ejecutar desde la carpeta src-tauri)
+
+  Comprobar sintaxis Rust (rustfmt):
+    rustfmt --edition 2021 --check src-tauri\src\lib.rs src-tauri\src\calendar.rs src-tauri\src\system_stats.rs src-tauri\src\apps.rs
+
+  Ver si el puerto 1420 está ocupado:
+    Get-NetTCPConnection -LocalPort 1420 -State Listen
+
+
+5) PROBLEMAS FRECUENTES
+-----------------------
+  - "ENOENT: no such file or directory, open ...\package.json"
+      -> El cd falló por el espacio en "Proyecto Barra-App". Usa las comillas.
+
+  - "Port 1420 is already in use"
+      -> Ya hay un tauri dev corriendo. Cierra esa terminal o usa esa ventana.
+
+  - "Acceso denegado (os error 5)" al compilar
+      -> Kaspersky borró un build script. Pausa el antivirus o guarda la
+         exclusión de la carpeta target, haz cargo clean y recompila.
+
+  - La barra no muestra el calendario
+      -> Comprueba en Ajustes que la URL iCal esté completa y terminada en
+         /private/.../basic.ics. Se consulta cada 5 minutos.
+
+
+6) ARCHIVOS DE CONFIGURACIÓN DE LA APP (no tocar)
+-------------------------------------------------
+  %APPDATA%\barra\ai.json          -> clave y modelo de Groq
+  %APPDATA%\barra\calendar.json    -> URL iCal
+  %APPDATA%\barra\notices.json     -> avisos ya programados
+  %APPDATA%\barra\...              -> preferencias guardadas por la app
+
+  Ruta real: C:\Users\70ngas\AppData\Roaming\barra\
+
+
+7) SEGURIDAD
+------------
+  - No guardes claves ni URLs secretas dentro de esta carpeta.
+  - El Client ID/Secret de Google ya no se usa: el calendario va por iCal.
