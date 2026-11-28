@@ -110,3 +110,6 @@ Una ⭐ en el repositorio ayuda a que más personas descubran Barra:
 ## Estado
 
 La interfaz está en **español**. La internacionalización está prevista para una fase posterior.
+
+## Contribuir
+¿Tienes una idea o encontraste un error? Abre un [issue](https://github.com/70ngas/Barra/issues) o envía un pull request. Toda ayuda es bienvenida.
