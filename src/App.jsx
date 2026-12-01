@@ -21,6 +21,9 @@ import { useCalendar } from './hooks/useCalendar.js';
 import { useWeather } from './hooks/useWeather.js';
 import { useGithub } from './hooks/useGithub.js';
 import { useAiLimits } from './hooks/useAiLimits.js';
+import { useProactive } from './hooks/useProactive.js';
+import { useProfiles } from './hooks/useProfiles.js';
+import { useAssistantMemory } from './hooks/useAssistantMemory.js';
 
 import ChatPanel from './components/panels/ChatPanel.jsx';
 import MusicaPanel from './components/panels/MusicaPanel.jsx';
@@ -35,6 +38,7 @@ import PomodoroPanel from './components/panels/PomodoroPanel.jsx';
 import GithubPanel from './components/panels/GithubPanel.jsx';
 import LimitesPanel from './components/panels/LimitesPanel.jsx';
 import AjustesForm from './components/panels/AjustesForm.jsx';
+import AssistantFace from './components/AssistantFace.jsx';
 
 // ─── App ───────────────────────────────────────────────────────────────────────
 
@@ -95,6 +99,9 @@ export default function App() {
   const { city: weatherCity, setCity: setWeatherCity, weather } = useWeather();
   const { user: githubUser, setUser: setGithubUser, events: ghEvents, recent: ghRecent, error: ghError, label: ghLabel } = useGithub();
   const { limits: aiLimits, error: limitsError } = useAiLimits();
+  useProactive({ now, tasks, events: upcomingEvents, aiLimits, enabled: meetingMode });
+  const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets);
+  const { memory, setName, remember, greeting } = useAssistantMemory(lang);
 
   // ── Refs ──
   const winRef      = useRef(null);
@@ -360,12 +367,25 @@ export default function App() {
     return () => clearInterval(h);
   }, [autoHide, edge, showBar, fullscreenApp]);
 
-  // ── Close panel on outside click ──
+  // ── Saludo contextual al abrir el Asistente (una vez por sesión) ──
+  const greetedRef = useRef(false);
   useEffect(() => {
-    const h = e => { if (!panel) return; if (e.target.closest('.panel') || e.target.closest('.dock')) return; setPanel(null); };
+    if (panel !== 'asistente' || greetedRef.current) return;
+    greetedRef.current = true;
+    const text = greeting(nextEvent, tasks);
+    setChat(prev => [...prev, { role: 'bot', text }]);
+  }, [panel, greeting, nextEvent, tasks]);
+
+  // ── Close panel on outside click (nunca mientras hay un modal abierto) ──
+  useEffect(() => {
+    const h = e => {
+      if (!panel || settings || picker) return;
+      if (e.target.closest('.panel') || e.target.closest('.dock') || e.target.closest('.overlay')) return;
+      setPanel(null);
+    };
     document.addEventListener('click', h);
     return () => document.removeEventListener('click', h);
-  }, [panel]);
+  }, [panel, settings, picker]);
 
   // ── Drag ──
   const startDrag = e => {
@@ -419,6 +439,11 @@ export default function App() {
 
   const handleBarCommand = useCallback(text => {
     const s = norm(text.toLowerCase().trim());
+    const nameMatch = t.match(/^(?:me llamo|mi nombre es|soy|my name is|call me)\s+(.+)/i);
+    if (nameMatch) {
+      const who = setName(nameMatch[1].trim());
+      return lang === 'en' ? `Nice to meet you, ${who}. I will remember it.` : `Encantado, ${who}. Lo recordaré.`;
+    }
     if (/\b(barra|dock)\b/.test(s)) {
       if (s.includes('arriba') || s.includes('top')) { setEdge('top'); return 'Barra arriba.'; }
       if (s.includes('abajo') || s.includes('bottom')) { setEdge('bottom'); return 'Barra abajo.'; }
@@ -440,12 +465,23 @@ export default function App() {
     if (/(anterior|previa).*(cancion|pista|musica)|^(anterior|prev)$/.test(s)) { controlMedia('prev'); return 'Volviendo a la pista anterior.'; }
     if (s.includes('cerrar') && s.includes('tarjeta')) { setPanel(null); return 'Tarjeta cerrada.'; }
     if (/(pomodoro|enfoque|temporizador|timer)/.test(s)) {
+      const minutes = s.match(/(\d{1,3})\s*(min|minutos|minutes)/);
+      if (minutes) {
+        setPomo({ mode: 'break', remaining: Math.max(1, Math.min(180, +minutes[1])) * 60, running: true, endsAt: Date.now() + Math.max(1, Math.min(180, +minutes[1])) * 60000 });
+        return `Temporizador de ${minutes[1]} minutos iniciado.`;
+      }
       if (/(iniciar|empezar|start|arrancar)/.test(s)) { pomoStart(); return 'Pomodoro iniciado.'; }
       if (/(pausar|parar|pause)/.test(s)) { pomoPause(); return 'Pomodoro pausado.'; }
       if (/(reiniciar|reset)/.test(s)) { pomoReset(); return 'Pomodoro reiniciado.'; }
     }
+    if (/(ocultar|esconder).*(barra|dock)|hide.*bar/.test(s)) { getCurrentWindow().hide().catch(() => {}); return 'Barra oculta.'; }
+    if (/(mostrar|enseñar).*(barra|dock)|show.*bar/.test(s)) { getCurrentWindow().show().catch(() => {}); return 'Barra visible.'; }
+    if (s.includes('perfil')) {
+      const p = profiles.find(x => s.includes(norm(x.label.toLowerCase())));
+      if (p) { applyProfile(p.id); return `Perfil ${p.label} aplicado.`; }
+    }
     return null;
-  }, [controlMedia]);
+  }, [controlMedia, profiles, applyProfile, setName, lang]);
 
   const handleAddLocalEvent = useCallback((title, startIso) => {
     const added = addLocalEvent(title, startIso);
@@ -582,7 +618,7 @@ export default function App() {
   // ── Render panel ──
   const renderPanel = () => {
     switch (panel) {
-      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!aiConfig.api_key.trim()} lang={lang} />;
+      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!aiConfig.api_key.trim()} lang={lang} face={<AssistantFace mood={chat.some(m => m.typing) ? 'thinking' : listening ? 'listening' : 'idle'} size={30} />} />;
       case 'musica':    return <MusicaPanel media={media} onControl={controlMedia} lang={lang} />;
       case 'sistema':   return <SistemaPanel stats={stats} lang={lang} />;
       case 'agenda':    return <AgendaPanel now={now} upcomingEvents={upcomingEvents} onAddLocalEvent={handleAddLocalEvent} onDeleteLocalEvent={deleteLocalEvent} lang={lang} />;
@@ -611,6 +647,7 @@ export default function App() {
     meetingMode, setMeetingMode, systemAlerts, setSystemAlerts,
     monitors, monitorIndex, setMonitorIndex,
     lang, setLang,
+    profiles, saveProfile, applyProfile, resetProfile,
     autostart, setAutostart: async value => {
       const next = typeof value === 'function' ? value(autostart) : value;
       if (next === autostart) return;
@@ -636,6 +673,9 @@ export default function App() {
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               className="panel"
             >
+              <button className="panel-close" onClick={() => setPanel(null)} title={t(lang, 'closePanel')} aria-label={t(lang, 'closePanel')}>
+                <X size={14} />
+              </button>
               {renderPanel()}
             </motion.div>
           )}
@@ -665,7 +705,11 @@ export default function App() {
                   onDrop={e => drop(e, id)}
                   onClick={() => setPanel(panel === id ? null : id)}
                 >
-                  <span className="glyph"><ModIcon size={16} /></span>
+                  <span className="glyph">
+                    {id === 'asistente'
+                      ? <AssistantFace mood={listening ? 'listening' : chat.some(m => m.typing) ? 'thinking' : 'idle'} size={20} />
+                      : <ModIcon size={16} />}
+                  </span>
                   <span className="lines">
                     <span className="t1">
                       {id === 'musica' && media ? media.title : (lang === 'en' ? MODULES[id].en : MODULES[id].label)}
