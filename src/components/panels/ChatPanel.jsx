@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Sparkles, Send } from 'lucide-react';
+import { Send } from 'lucide-react';
+import { t } from '../../i18n/index.js';
 
-export default function ChatPanel({ chat, onSend, aiEnabled }) {
+export default function ChatPanel({ chat, onSend, aiEnabled, lang, face }) {
   const [value, setValue] = useState('');
   const logRef = useRef(null);
   const inputRef = useRef(null);
+  const L = key => t(lang, key);
+  const en = lang === 'en';
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -18,50 +21,35 @@ export default function ChatPanel({ chat, onSend, aiEnabled }) {
   };
 
   const chips = [
-    { label: 'Resumen del día', text: 'Resumen del día' },
-    { label: 'Añadir tarea', action: () => { setValue('Añadir tarea: '); inputRef.current?.focus(); } },
-    { label: 'Añadir nota', action: () => { setValue('Añadir nota: '); inputRef.current?.focus(); } },
-    { label: 'Agendar', action: () => { setValue('Agendar '); inputRef.current?.focus(); } },
-    { label: '¿Qué hora es?', text: '¿Qué hora es?' },
-    { label: 'Ayuda', text: 'Ayuda' }
+    { label: L('summary'), text: en ? 'Day summary' : 'Resumen del día' },
+    { label: L('addTask'), action: () => { setValue(en ? 'Add task: ' : 'Añadir tarea: '); inputRef.current?.focus(); } },
+    { label: L('addNote'), action: () => { setValue(en ? 'Add note: ' : 'Añadir nota: '); inputRef.current?.focus(); } },
+    { label: en ? 'Schedule' : 'Agendar', action: () => { setValue(en ? 'Schedule ' : 'Agendar '); inputRef.current?.focus(); } },
+    { label: L('whatTime'), text: en ? 'What time is it?' : '¿Qué hora es?' },
+    { label: L('help'), text: en ? 'Help' : 'Ayuda' }
   ];
 
   return (
     <>
       <h3>
-        <Sparkles size={18} color="var(--accent)" /> Asistente{' '}
-        <span className="badge">{aiEnabled ? 'IA · en línea' : 'local · sin envío'}</span>
+        {face} {L('assistant')}{' '}
+        <span className="badge">{aiEnabled ? L('aiOnline') : L('aiLocal')}</span>
       </h3>
-      <div className="sub">
-        {aiEnabled ? 'Conectado a tu API con los datos locales como contexto' : 'Respuestas locales con los datos de la barra'}
-      </div>
+      <div className="sub">{aiEnabled ? L('aiOnlineDesc') : L('aiLocalDesc')}</div>
       <div className="chatlog" ref={logRef}>
         {chat.map((m, i) => (
-          <div key={i} className={'bubble ' + m.role}>
-            {m.text}
-          </div>
+          <div key={i} className={'bubble ' + m.role}>{m.text}</div>
         ))}
       </div>
       <div className="chips">
         {chips.map(c => (
-          <button key={c.label} onClick={() => (c.text ? onSend(c.text) : c.action())}>
-            {c.label}
-          </button>
+          <button key={c.label} onClick={() => (c.text ? onSend(c.text) : c.action())}>{c.label}</button>
         ))}
       </div>
       <div className="chatbar">
-        <input
-          ref={inputRef}
-          value={value}
-          onChange={e => setValue(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter') submit();
-          }}
-          placeholder="Escribe a la barra…"
-        />
-        <button onClick={submit}>
-          <Send size={13} /> Enviar
-        </button>
+        <input ref={inputRef} value={value} onChange={e => setValue(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') submit(); }} placeholder={L('placeholderChat')} />
+        <button onClick={submit}><Send size={13} /> {L('send')}</button>
       </div>
     </>
   );

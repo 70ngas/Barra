@@ -369,6 +369,7 @@ body {
 
 /* Panel Popover */
 .panel {
+  position: relative;
   width: 380px;
   max-height: 440px;
   overflow-y: auto;
@@ -474,6 +475,25 @@ h3 {
 }
 
 .chatbar input,
+.panel-close {
+  position: sticky;
+  float: right;
+  top: 0;
+  right: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: -4px -6px 0 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--tile);
+  color: var(--muted);
+  cursor: pointer;
+}
+.panel-close:hover { background: var(--hover); color: var(--text); }
+
 .panel input[type=text],
 .panel input[type=password],
 .panel textarea {

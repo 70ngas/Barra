@@ -84,7 +84,8 @@ export const STRINGS = {
     sttModels: 'Modelos de voz detectados',
     sttManual: 'Modelo de transcripción (escribir otro)',
     sttLanguage: 'Idioma de la transcripción de voz',
-    language: 'Idioma de la interfaz'
+    language: 'Idioma de la interfaz',
+    closePanel: 'Cerrar panel'
   },
   en: {
     next: 'Next',
@@ -159,7 +160,8 @@ export const STRINGS = {
     sttModels: 'Detected voice models',
     sttManual: 'Transcription model (type another)',
     sttLanguage: 'Voice transcription language',
-    language: 'Interface language'
+    language: 'Interface language',
+    closePanel: 'Close panel'
   }
 };
 
