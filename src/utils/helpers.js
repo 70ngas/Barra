@@ -1,10 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
-import { sendNotification, Schedule } from '@tauri-apps/plugin-notification';
+import { sendNotification, cancel, Schedule } from '@tauri-apps/plugin-notification';
 
 export const days = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 export const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 export const pad = n => String(n).padStart(2, '0');
+export const fmtTime = seconds => pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
 export const norm = str => str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 export const taskLabel = t =>
   t.t + (t.due ? ' (' + new Date(t.due).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' }) + ')' : '');
@@ -50,12 +51,17 @@ export const notifyNow = async (title, body) => {
 export const scheduleNotice = async (key, when, title, body) => {
   const at = new Date(new Date(when).getTime() - 60 * 60 * 1000);
   if (isNaN(at) || at.getTime() <= Date.now()) return;
-  const done = load('notices', []);
-  if (done.includes(key)) return;
+  if (load('notices', []).includes(key)) return;
   try {
     await sendNotification({ id: notifId(key), title, body, schedule: Schedule.at(at) });
-    save('notices', [...done, key]);
+    const latest = load('notices', []);
+    if (!latest.includes(key)) save('notices', [...latest, key]);
   } catch {}
+};
+
+export const clearNotice = key => {
+  cancel(notifId(key)).catch(() => {});
+  save('notices', load('notices', []).filter(k => k !== key));
 };
 
 /**
@@ -84,7 +90,7 @@ export async function speakText(text) {
 
 export function parseTaskTime(text) {
   const s = text.toLowerCase(), now = new Date();
-  const timeMatch = s.match(/(?:a las|alas|las)\s*(\d{1,2})(?::(\d{2}))?/);
+  const timeMatch = s.match(/(?:a las|alas|las|at)\s*(\d{1,2})(?::(\d{2}))?/);
   const wdays = { domingo: 0, lunes: 1, martes: 2, miércoles: 3, miercoles: 3, jueves: 4, viernes: 5, sábado: 6, sabado: 6 };
   const wday = Object.keys(wdays).find(k => s.includes(k));
   const dateMatch = s.match(/\b(\d{1,2})\/(\d{1,2})\b/);
@@ -99,7 +105,7 @@ export function parseTaskTime(text) {
     let delta = (wdays[wday] - d.getDay() + 7) % 7;
     if (delta === 0) delta = 7;
     d.setDate(d.getDate() + delta);
-  } else if (s.includes('mañana')) d.setDate(d.getDate() + 1);
+  } else if (s.includes('mañana') || s.includes('tomorrow')) d.setDate(d.getDate() + 1);
   d.setHours(hour, minute, 0, 0);
   if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1);
   return d.toISOString();
@@ -108,9 +114,12 @@ export function parseTaskTime(text) {
 export function stripTaskTime(text) {
   return text
     .replace(/(pasado mañana|mañana|hoy|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo|(?:a las|alas|las)\s*\d{1,2}(?::\d{2})?|\d{1,2}\/\d{1,2})/gi, '')
+    .replace(/\b(tomorrow|today|yesterday)\b/gi, '')
+    .replace(/\b(at|on|the)\s+\d{1,2}(?::\d{2})?\b/gi, '')
+    .replace(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^(de|para|que)\s+/i, '');
+    .replace(/^(de|para|que|to|for)\s+/i, '');
 }
 
 export function clockParts(now) {
@@ -182,55 +191,59 @@ export function summarize(tasks, notes, now, event) {
   return `Son las ${c.time} (${c.date}).\n${agenda}.\nTareas pendientes (${pend.length}): ${pend.length ? pend.join(', ') : 'ninguna'}.\nNotas: ${notes.split('\n').filter(Boolean)[0] || 'sin notas'}.`;
 }
 
-export function respond(q, tasks, notes, now, event, weather) {
+export function respond(q, tasks, notes, now, event, weather, lang = 'es') {
   const s = q.toLowerCase().trim();
-  if (/^(hola|buenas|hey|hi|hello)/.test(s)) return { text: 'Hola. Estoy en modo local: respondo con lo que hay en la barra, sin llamar a ningún servicio.' };
-  if (/(resum|resumen|mi día|el día)/.test(s)) return { text: summarize(tasks, notes, now, event) };
-  if (/(añad|agreg|crea|anota|recuérd|recordar).*tarea|^tarea\s*:|^recuérdame|^recordarme/.test(s)) {
+  const en = lang === 'en';
+  if (/^(hola|buenas|hey|hi|hello)/.test(s)) return { text: en ? 'Hi. I am in local mode: I answer with what is on the bar, without calling any service.' : 'Hola. Estoy en modo local: respondo con lo que hay en la barra, sin llamar a ningún servicio.' };
+  if (/(resum|resumen|mi día|el día|day summary|summarize)/.test(s)) return { text: summarize(tasks, notes, now, event) };
+  if (/(añad|agreg|crea|anota|recuérd|recordar).*tarea|^tarea\s*:|^recuérdame|^recordarme|add task|remind me/.test(s)) {
     const m =
       s.match(/(?:añad\w*|agreg\w*|crea\w*|anota)\s+(?:una\s+)?tarea\s*:?\s*(.+)/) ||
       s.match(/tarea\s*:\s*(.+)/) ||
-      s.match(/^(?:recuérdame|recordarme)\s+(.+)/);
+      s.match(/^(?:recuérdame|recordarme)\s+(.+)/) ||
+      s.match(/^add task\s*:?\s*(.+)/) ||
+      s.match(/^remind me to\s+(.+)/);
     const raw = m ? m[1].trim() : '';
     const t = stripTaskTime(raw) || raw.replace(/^(de|para|que)\s+/, '');
-    if (!t) return { text: 'Dime qué tarea añadir, por ejemplo: «añadir tarea: dentista mañana a las 10».' };
+    if (!t) return { text: en ? 'Tell me which task to add, e.g. "add task: dentist tomorrow at 10".' : 'Dime qué tarea añadir, por ejemplo: «añadir tarea: dentista mañana a las 10».' };
     const due = parseTaskTime(raw);
     return {
       text: due
-        ? `Añadida: «${t}» para el ${new Date(due).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}. Te avisaré 1 h antes.`
-        : `Añadida: «${t}». Sin hora, no hay aviso.`,
+        ? `${en ? 'Added' : 'Añadida'}: «${t}» ${en ? 'for' : 'para el'} ${new Date(due).toLocaleString(en ? 'en-GB' : 'es-ES', { dateStyle: 'medium', timeStyle: 'short' })}. ${en ? 'I will remind you 1 h before.' : 'Te avisaré 1 h antes.'}`
+        : `${en ? 'Added' : 'Añadida'}: «${t}». ${en ? 'No time, no reminder.' : 'Sin hora, no hay aviso.'}`,
       task: t,
       due
     };
   }
-  if (/(añad|agreg|anot|apunt|escribir).*nota|^nota\s*:|^anota\s+que|^apunta\s+que/.test(s)) {
+  if (/(añad|agreg|anot|apunt|escribir).*nota|^nota\s*:|^anota\s+que|^apunta\s+que|add note/.test(s)) {
     const m =
       s.match(/(?:añad\w*|agreg\w*|anot\w*|apunt\w*|escribir)\s+(?:una\s+)?nota\s*:?\s*(.+)/) ||
       s.match(/nota\s*:\s*(.+)/) ||
-      s.match(/^(?:anota|apunta)\s+que\s+(.+)/);
+      s.match(/^(?:anota|apunta)\s+que\s+(.+)/) ||
+      s.match(/^add note\s*:?\s*(.+)/);
     const t = m ? m[1].trim() : '';
-    if (!t) return { text: 'Dime qué nota añadir, por ejemplo: «añadir nota: Comprar café».' };
-    return { text: `Nota añadida: «${t}».`, note: t };
+    if (!t) return { text: en ? 'Tell me which note to add, e.g. "add note: Buy coffee".' : 'Dime qué nota añadir, por ejemplo: «añadir nota: Comprar café».' };
+    return { text: `${en ? 'Note added' : 'Nota añadida'}: «${t}».`, note: t };
   }
-  if (/(tarea|pendiente)/.test(s)) {
+  if (/(tarea|pendiente|task|pending)/.test(s)) {
     const pend = tasks.filter(t => !t.done).map(taskLabel);
-    return { text: pend.length ? 'Pendientes: ' + pend.join(', ') + '.' : 'No tienes tareas pendientes.' };
+    return { text: pend.length ? `${en ? 'Pending' : 'Pendientes'}: ${pend.join(', ')}.` : (en ? 'You have no pending tasks.' : 'No tienes tareas pendientes.') };
   }
-  if (/(cita|evento|agenda|reunión|reunion)/.test(s)) {
+  if (/(cita|evento|agenda|reunión|reunion|appointment|event)/.test(s)) {
     const e = eventInfo(now, event);
-    return { text: e.empty ? 'No tienes próximos eventos.' : `Tu próximo evento es «${e.label}» el ${e.date} a las ${e.hour} (${e.wait}).` };
+    return { text: e.empty ? (en ? 'You have no upcoming events.' : 'No tienes próximos eventos.') : (en ? `Your next event is "${e.label}" on ${e.date} at ${e.hour} (${e.wait}).` : `Tu próximo evento es «${e.label}» el ${e.date} a las ${e.hour} (${e.wait}).`) };
   }
-  if (/(hora|reloj)/.test(s)) return { text: `Son las ${clockParts(now).time} del ${clockParts(now).date}.` };
-  if (/(nota)/.test(s)) return { text: 'Tus notas empiezan por: «' + (notes.split('\n').filter(Boolean)[0] || 'ninguna') + '».' };
+  if (/(hora|reloj|time)/.test(s)) return { text: en ? `It is ${clockParts(now).time}.` : `Son las ${clockParts(now).time} del ${clockParts(now).date}.` };
+  if (/(nota|note)/.test(s)) return { text: (en ? 'Your notes start with: "' : 'Tus notas empiezan por: «') + (notes.split('\n').filter(Boolean)[0] || (en ? 'none' : 'ninguna')) + (en ? '".' : '».') };
   if (/(clima|tiempo|weather)/.test(s)) {
-    if (!weather || weather.error) return { text: 'No tengo datos del clima en este momento.' };
-    return { text: `En ${weather.city}: ${weather.temp}°, ${weather.desc.toLowerCase()}. Mínima ${weather.min}° y máxima ${weather.max}°.` };
+    if (!weather || weather.error) return { text: en ? 'I have no weather data right now.' : 'No tengo datos del clima en este momento.' };
+    return { text: en ? `In ${weather.city}: ${weather.temp}°, ${weather.desc.toLowerCase()}. Low ${weather.min}° and high ${weather.max}°.` : `En ${weather.city}: ${weather.temp}°, ${weather.desc.toLowerCase()}. Mínima ${weather.min}° y máxima ${weather.max}°.` };
   }
-  if (/(ayuda|ayúdame|qué puedes|que puedes|puedes hacer)/.test(s))
+  if (/(ayuda|ayúdame|qué puedes|que puedes|puedes hacer|help)/.test(s))
     return {
-      text: 'Puedo: resumir tu día, agendar eventos, añadir tareas y notas, controlar la música y abrir apps. Prueba «agendar reunión mañana a las 10» o «pausar música».'
+      text: en ? 'I can: summarize your day, schedule events, add tasks and notes, control music and open apps. Try "schedule meeting tomorrow at 10" or "pause music".' : 'Puedo: resumir tu día, agendar eventos, añadir tareas y notas, controlar la música y abrir apps. Prueba «agendar reunión mañana a las 10» o «pausar música».'
     };
   return {
-    text: 'Modo local: aún no hay modelo conectado. Prueba «resumen del día», «agendar cita mañana a las 10», «añadir tarea: ...», «hora» o «ayuda».'
+    text: en ? 'Local mode: no model connected yet. Try "day summary", "schedule appointment tomorrow at 10", "add task: ...", "time" or "help".' : 'Modo local: aún no hay modelo conectado. Prueba «resumen del día», «agendar cita mañana a las 10», «añadir tarea: ...», «hora» o «ayuda».'
   };
 }

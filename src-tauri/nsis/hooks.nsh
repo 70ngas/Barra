@@ -2,15 +2,20 @@
 !include nsDialogs.nsh
 
 !define MUI_WELCOMEPAGE_TITLE "Bienvenido a Barra"
-!define MUI_WELCOMEPAGE_TEXT "Este instalador añadirá Barra, un dock flotante para Windows con módulos en vivo: asistente de voz, música, sistema, eventos, tareas, clima y más.$\r$\n$\r$\nEn la siguiente pantalla podrás elegir qué módulos quieres activar."
+!define MUI_WELCOMEPAGE_TEXT "Este instalador añadirá Barra, un dock flotante para Windows 10 y 11 con módulos en vivo: asistente con IA y voz, música SMTC, sistema (CPU/RAM/GPU), eventos, tareas, clima, enfoque Pomodoro y más.$\r$\n$\r$\nEn las siguientes pantallas verás una vista previa y podrás elegir qué módulos activar."
 !define MUI_FINISHPAGE_TITLE "Barra está lista"
-!define MUI_FINISHPAGE_TEXT "Se han instalado los módulos seleccionados. Abre Barra desde el menú Inicio para empezar."
+!define MUI_FINISHPAGE_TEXT "La instalación se ha completado con tus módulos seleccionados. Puedes cambiar los módulos o la configuración en cualquier momento desde la barra."
 
 Var GalRealBmp
 Var GalIlluBmp
 Var GalImg1
 Var GalImg2
 Var ModulesDialog
+
+Var BtnPresetRec
+Var BtnPresetAll
+Var BtnPresetMin
+
 Var CbAsistente
 Var CbMusica
 Var CbSistema
@@ -23,11 +28,30 @@ Var CbClima
 Var CbEnfoque
 Var CbGithub
 Var CbLimites
+Var CbAutostart
+
+Var ModAsistente
+Var ModMusica
+Var ModSistema
+Var ModAgenda
+Var ModTareas
+Var ModNotas
+Var ModCalendario
+Var ModBuscador
+Var ModClima
+Var ModEnfoque
+Var ModGithub
+Var ModLimites
+Var OptAutostart
 
 Function GalleryPage
+  Call SkipIfPassive
+
+  !insertmacro MUI_HEADER_TEXT "Así se ve Barra" "Un dock flotante con módulos en vivo en el borde de tu pantalla"
+
   SetOutPath "$PLUGINSDIR"
-  File "C:\Users\70ngas\Downloads\Proyecto Barra-App\barra-app\src-tauri\icons\gallery_real.bmp"
-  File "C:\Users\70ngas\Downloads\Proyecto Barra-App\barra-app\src-tauri\icons\gallery_illustration.bmp"
+  File "${__FILEDIR__}\..\icons\gallery_real.bmp"
+  File "${__FILEDIR__}\..\icons\gallery_illustration.bmp"
 
   nsDialogs::Create 1018
   Pop $0
@@ -35,136 +59,211 @@ Function GalleryPage
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 0 100% 14u "Así se ve Barra"
-  Pop $0
-  ${NSD_CreateLabel} 0 16u 100% 10u "Un dock flotante con módulos en vivo en el borde de tu pantalla."
-  Pop $0
-
-  ${NSD_CreateBitmap} 0 34u 100% 56u ""
+  ${NSD_CreateBitmap} 0 4u 100% 45u ""
   Pop $GalRealBmp
-  ${NSD_SetImage} $GalRealBmp "$PLUGINSDIR\gallery_real.bmp" $GalImg1
+  ${NSD_SetStretchedImage} $GalRealBmp "$PLUGINSDIR\gallery_real.bmp" $GalImg1
 
-  ${NSD_CreateBitmap} 0 96u 100% 104u ""
+  ${NSD_CreateBitmap} 0 53u 100% 85u ""
   Pop $GalIlluBmp
-  ${NSD_SetImage} $GalIlluBmp "$PLUGINSDIR\gallery_illustration.bmp" $GalImg2
+  ${NSD_SetStretchedImage} $GalIlluBmp "$PLUGINSDIR\gallery_illustration.bmp" $GalImg2
 
   nsDialogs::Show
+
+  ${NSD_FreeImage} $GalImg1
+  ${NSD_FreeImage} $GalImg2
 FunctionEnd
 
-!macro NSIS_HOOK_POSTUNINSTALL
-  Delete "$INSTDIR\selected_modules.txt"
-!macroend
+Function OnPresetRecommended
+  ${NSD_Check} $CbAsistente
+  ${NSD_Check} $CbMusica
+  ${NSD_Check} $CbSistema
+  ${NSD_Check} $CbAgenda
+  ${NSD_Check} $CbTareas
+  ${NSD_Check} $CbClima
+  ${NSD_Uncheck} $CbNotas
+  ${NSD_Uncheck} $CbCalendario
+  ${NSD_Uncheck} $CbBuscador
+  ${NSD_Uncheck} $CbEnfoque
+  ${NSD_Uncheck} $CbGithub
+  ${NSD_Uncheck} $CbLimites
+FunctionEnd
+
+Function OnPresetAll
+  ${NSD_Check} $CbAsistente
+  ${NSD_Check} $CbMusica
+  ${NSD_Check} $CbSistema
+  ${NSD_Check} $CbAgenda
+  ${NSD_Check} $CbTareas
+  ${NSD_Check} $CbNotas
+  ${NSD_Check} $CbCalendario
+  ${NSD_Check} $CbBuscador
+  ${NSD_Check} $CbClima
+  ${NSD_Check} $CbEnfoque
+  ${NSD_Check} $CbGithub
+  ${NSD_Check} $CbLimites
+FunctionEnd
+
+Function OnPresetMinimal
+  ${NSD_Check} $CbAsistente
+  ${NSD_Uncheck} $CbMusica
+  ${NSD_Check} $CbSistema
+  ${NSD_Uncheck} $CbAgenda
+  ${NSD_Check} $CbTareas
+  ${NSD_Uncheck} $CbNotas
+  ${NSD_Uncheck} $CbCalendario
+  ${NSD_Uncheck} $CbBuscador
+  ${NSD_Uncheck} $CbClima
+  ${NSD_Uncheck} $CbEnfoque
+  ${NSD_Uncheck} $CbGithub
+  ${NSD_Uncheck} $CbLimites
+FunctionEnd
 
 Function SelectModulesPage
+  StrCpy $ModAsistente ${BST_CHECKED}
+  StrCpy $ModMusica ${BST_CHECKED}
+  StrCpy $ModSistema ${BST_CHECKED}
+  StrCpy $ModAgenda ${BST_CHECKED}
+  StrCpy $ModTareas ${BST_CHECKED}
+  StrCpy $ModClima ${BST_CHECKED}
+  Call SkipIfPassive
+
+  !insertmacro MUI_HEADER_TEXT "Elige tus módulos" "Personaliza qué módulos quieres ver al iniciar Barra"
+
   nsDialogs::Create 1018
   Pop $ModulesDialog
   ${If} $ModulesDialog == error
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 0 100% 14u "Elige los módulos que quieres ver en la barra"
-  Pop $0
-  ${NSD_CreateLabel} 0 16u 100% 9u "Podrás cambiarlos después con el botón + de la barra."
-  Pop $0
+  ${NSD_CreateButton} 0 4u 74u 14u "Recomendados"
+  Pop $BtnPresetRec
+  ${NSD_OnClick} $BtnPresetRec OnPresetRecommended
 
-  ${NSD_CreateCheckbox} 0 32u 48% 9u "Asistente de voz"
+  ${NSD_CreateButton} 78u 4u 52u 14u "Todos"
+  Pop $BtnPresetAll
+  ${NSD_OnClick} $BtnPresetAll OnPresetAll
+
+  ${NSD_CreateButton} 134u 4u 56u 14u "Mínimo"
+  Pop $BtnPresetMin
+  ${NSD_OnClick} $BtnPresetMin OnPresetMinimal
+
+  ${NSD_CreateCheckbox} 0 26u 48% 10u "Asistente IA y voz"
   Pop $CbAsistente
-  ${NSD_SetState} $CbAsistente ${BST_CHECKED}
+  ${NSD_Check} $CbAsistente
 
-  ${NSD_CreateCheckbox} 52% 32u 48% 9u "Música"
+  ${NSD_CreateCheckbox} 52% 26u 48% 10u "Música (SMTC)"
   Pop $CbMusica
-  ${NSD_SetState} $CbMusica ${BST_CHECKED}
+  ${NSD_Check} $CbMusica
 
-  ${NSD_CreateCheckbox} 0 44u 48% 9u "Sistema (CPU/RAM/GPU)"
+  ${NSD_CreateCheckbox} 0 38u 48% 10u "Sistema (CPU/RAM/GPU)"
   Pop $CbSistema
-  ${NSD_SetState} $CbSistema ${BST_CHECKED}
+  ${NSD_Check} $CbSistema
 
-  ${NSD_CreateCheckbox} 52% 44u 48% 9u "Eventos"
+  ${NSD_CreateCheckbox} 52% 38u 48% 10u "Eventos y Agenda"
   Pop $CbAgenda
-  ${NSD_SetState} $CbAgenda ${BST_CHECKED}
+  ${NSD_Check} $CbAgenda
 
-  ${NSD_CreateCheckbox} 0 56u 48% 9u "Tareas"
+  ${NSD_CreateCheckbox} 0 50u 48% 10u "Tareas"
   Pop $CbTareas
-  ${NSD_SetState} $CbTareas ${BST_CHECKED}
+  ${NSD_Check} $CbTareas
 
-  ${NSD_CreateCheckbox} 52% 56u 48% 9u "Notas"
+  ${NSD_CreateCheckbox} 52% 50u 48% 10u "Clima en vivo"
+  Pop $CbClima
+  ${NSD_Check} $CbClima
+
+  ${NSD_CreateCheckbox} 0 62u 48% 10u "Notas rápidas"
   Pop $CbNotas
 
-  ${NSD_CreateCheckbox} 0 68u 48% 9u "Calendario"
+  ${NSD_CreateCheckbox} 52% 62u 48% 10u "Calendario mensual"
   Pop $CbCalendario
 
-  ${NSD_CreateCheckbox} 52% 68u 48% 9u "Buscador de apps"
+  ${NSD_CreateCheckbox} 0 74u 48% 10u "Buscador de apps"
   Pop $CbBuscador
 
-  ${NSD_CreateCheckbox} 0 80u 48% 9u "Clima en vivo"
-  Pop $CbClima
-
-  ${NSD_CreateCheckbox} 52% 80u 48% 9u "Enfoque / Pomodoro"
+  ${NSD_CreateCheckbox} 52% 74u 48% 10u "Enfoque / Pomodoro"
   Pop $CbEnfoque
 
-  ${NSD_CreateCheckbox} 0 92u 48% 9u "GitHub"
+  ${NSD_CreateCheckbox} 0 86u 48% 10u "Actividad de GitHub"
   Pop $CbGithub
 
-  ${NSD_CreateCheckbox} 52% 92u 48% 9u "Cuotas de IA"
+  ${NSD_CreateCheckbox} 52% 86u 48% 10u "Cuotas de IA"
   Pop $CbLimites
+
+  ${NSD_CreateHLine} 0 103u 100% 1u ""
+  Pop $0
+
+  ${NSD_CreateCheckbox} 0 110u 100% 11u "Iniciar Barra automáticamente al encender Windows"
+  Pop $CbAutostart
 
   nsDialogs::Show
 FunctionEnd
 
 Function SelectModulesLeave
+  ${NSD_GetState} $CbAsistente  $ModAsistente
+  ${NSD_GetState} $CbMusica     $ModMusica
+  ${NSD_GetState} $CbSistema    $ModSistema
+  ${NSD_GetState} $CbAgenda     $ModAgenda
+  ${NSD_GetState} $CbTareas     $ModTareas
+  ${NSD_GetState} $CbNotas      $ModNotas
+  ${NSD_GetState} $CbCalendario $ModCalendario
+  ${NSD_GetState} $CbBuscador   $ModBuscador
+  ${NSD_GetState} $CbClima      $ModClima
+  ${NSD_GetState} $CbEnfoque    $ModEnfoque
+  ${NSD_GetState} $CbGithub     $ModGithub
+  ${NSD_GetState} $CbLimites    $ModLimites
+  ${NSD_GetState} $CbAutostart  $OptAutostart
+FunctionEnd
+
+!macro NSIS_HOOK_POSTINSTALL
   ClearErrors
   FileOpen $9 "$INSTDIR\selected_modules.txt" w
   IfErrors modules_done
 
-  ${NSD_GetState} $CbAsistente $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModAsistente == ${BST_CHECKED}
     FileWrite $9 "asistente$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbMusica $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModMusica == ${BST_CHECKED}
     FileWrite $9 "musica$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbSistema $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModSistema == ${BST_CHECKED}
     FileWrite $9 "sistema$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbAgenda $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModAgenda == ${BST_CHECKED}
     FileWrite $9 "agenda$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbTareas $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModTareas == ${BST_CHECKED}
     FileWrite $9 "tareas$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbNotas $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModNotas == ${BST_CHECKED}
     FileWrite $9 "notas$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbCalendario $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModCalendario == ${BST_CHECKED}
     FileWrite $9 "calendario$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbBuscador $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModBuscador == ${BST_CHECKED}
     FileWrite $9 "buscador$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbClima $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModClima == ${BST_CHECKED}
     FileWrite $9 "clima$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbEnfoque $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModEnfoque == ${BST_CHECKED}
     FileWrite $9 "pomodoro$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbGithub $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModGithub == ${BST_CHECKED}
     FileWrite $9 "github$\r$\n"
   ${EndIf}
-  ${NSD_GetState} $CbLimites $0
-  ${If} $0 == ${BST_CHECKED}
+  ${If} $ModLimites == ${BST_CHECKED}
     FileWrite $9 "limites$\r$\n"
   ${EndIf}
 
   FileClose $9
 modules_done:
-FunctionEnd
+
+  ${If} $OptAutostart == ${BST_CHECKED}
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  Delete "$INSTDIR\selected_modules.txt"
+!macroend

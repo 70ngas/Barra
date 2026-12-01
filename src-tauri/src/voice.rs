@@ -173,3 +173,34 @@ pub fn speak(text: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_under_ten() {
+        assert_eq!(number_words(0), "cero");
+        assert_eq!(number_words(7), "siete");
+    }
+
+    #[test]
+    fn numbers_teens_and_tens() {
+        assert_eq!(number_words(15), "quince");
+        assert_eq!(number_words(20), "veinte");
+        assert_eq!(number_words(21), "veintiuno");
+        assert_eq!(number_words(30), "treinta");
+        assert_eq!(number_words(45), "cuarenta y cinco");
+    }
+
+    #[test]
+    fn speakable_converts_times() {
+        assert_eq!(speakable("Son las 17:30."), "Son las diecisiete y treinta.");
+        assert_eq!(speakable("A las 09:00"), "A las nueve y cero");
+    }
+
+    #[test]
+    fn speakable_keeps_other_text() {
+        assert_eq!(speakable("Hola mundo"), "Hola mundo");
+    }
+}
