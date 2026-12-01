@@ -1,6 +1,7 @@
 :root {
   --dock-bg: rgba(18, 24, 38, 0.82);
   --panel-bg: rgba(14, 20, 32, 0.95);
+  --input-bg: #0e1726;
   --border: rgba(255, 255, 255, 0.1);
   --border-highlight: rgba(255, 255, 255, 0.16);
   --tile: rgba(255, 255, 255, 0.05);
@@ -19,6 +20,7 @@
 .light {
   --dock-bg: rgba(255, 255, 255, 0.84);
   --panel-bg: rgba(255, 255, 255, 0.97);
+  --input-bg: #ffffff;
   --border: rgba(15, 23, 42, 0.09);
   --border-highlight: rgba(15, 23, 42, 0.15);
   --tile: rgba(15, 23, 42, 0.04);
@@ -495,26 +497,49 @@ h3 {
 
 .panel input[type=text],
 .panel input[type=password],
-.panel textarea {
+.panel input[type="datetime-local"],
+.panel textarea,
+.chatbar input {
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-highlight);
   border-radius: 11px;
-  background: var(--tile);
+  background: var(--input-bg);
   color: var(--text);
   padding: 8px 12px;
   font: inherit;
   outline: none;
+  color-scheme: dark;
   transition: border-color 0.15s ease, background 0.15s ease;
   margin-bottom: 6px;
+}
+body.light .panel input[type=text],
+body.light .panel input[type=password],
+body.light .panel input[type="datetime-local"],
+body.light .panel textarea,
+body.light .chatbar input {
+  color-scheme: light;
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.18);
 }
 
 .chatbar input:focus,
 .panel input[type=text]:focus,
 .panel input[type=password]:focus,
+.panel input[type="datetime-local"]:focus,
 .panel textarea:focus {
   border-color: var(--accent);
-  background: var(--hover);
+  background: var(--input-bg);
+  color: var(--text);
+}
+body.light .chatbar input:focus,
+body.light .panel input[type=text]:focus,
+body.light .panel input[type=password]:focus,
+body.light .panel input[type="datetime-local"]:focus,
+body.light .panel textarea:focus {
+  background: #ffffff;
+  color: #0f172a;
 }
 
 .chatbar button {
@@ -546,11 +571,6 @@ h3 {
 }
 
 .panel input[type="datetime-local"] {
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--tile);
-  color: var(--text);
-  padding: 8px 10px;
   font: inherit;
   outline: none;
   color-scheme: dark;
