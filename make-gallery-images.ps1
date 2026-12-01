@@ -1,4 +1,4 @@
-﻿Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing
 
 $dir = Join-Path $PSScriptRoot 'src-tauri\icons'
 if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
@@ -32,75 +32,101 @@ function TextCentered($g, $text, $font, $brush, $x, $y, $w, $h) {
 }
 
 $white = [System.Drawing.Brushes]::White
-$muted = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(170, 185, 215))
-$tileBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(32, 43, 70))
-$accent = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(121, 176, 255))
+$muted = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(165, 180, 210))
+$tileBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(26, 35, 58))
+$ctrlBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(42, 56, 88))
+$accent = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(96, 165, 250))
 
-# ── Imagen 1: la barra con módulos (1600x240) ──
+# ── Imagen 1: el dock con módulos actuales (1600x240) ──
 $bmp = New-Object System.Drawing.Bitmap 1600, 240
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::ClearTypeGridFit
 $all = New-Object System.Drawing.Rectangle 0, 0, 1600, 240
-$grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush($all, [System.Drawing.Color]::FromArgb(10, 15, 30), [System.Drawing.Color]::FromArgb(27, 36, 64), [System.Drawing.Drawing2D.LinearGradientMode]::Vertical)
+$grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush($all, [System.Drawing.Color]::FromArgb(10, 15, 30), [System.Drawing.Color]::FromArgb(24, 30, 56), [System.Drawing.Drawing2D.LinearGradientMode]::Vertical)
 $g.FillRectangle($grad, $all)
 
-$barX = 60; $barY = 70; $barW = 1480; $barH = 104
+$barX = 40; $barY = 64; $barW = 1520; $barH = 112
 Rounded $g $barX $barY $barW $barH 28 $tileBrush
-Rounded $g ($barX + 22) ($barY + 32) 40 40 12 $accent
-TextCentered $g '⠿' (New-Object System.Drawing.Font('Segoe UI', 22)) $white ($barX + 22) ($barY + 30) 40 44
-Rounded $g ($barX + 78) ($barY + 32) 40 40 12 $accent
-TextCentered $g '🎤' (New-Object System.Drawing.Font('Segoe UI', 18)) $white ($barX + 78) ($barY + 30) 40 44
+Rounded $g ($barX + 20) ($barY + 34) 44 44 12 $ctrlBrush
+TextCentered $g '⠿' (New-Object System.Drawing.Font('Segoe UI', 20)) $white ($barX + 20) ($barY + 32) 44 46
+Rounded $g ($barX + 74) ($barY + 34) 44 44 12 $accent
+TextCentered $g '●' (New-Object System.Drawing.Font('Segoe UI', 16)) $white ($barX + 74) ($barY + 32) 44 46
 
-$fontTitle = New-Object System.Drawing.Font('Segoe UI', 24, [System.Drawing.FontStyle]::Bold)
-$fontSub = New-Object System.Drawing.Font('Segoe UI', 16)
+$fontTitle = New-Object System.Drawing.Font('Segoe UI', 21, [System.Drawing.FontStyle]::Bold)
+$fontSub   = New-Object System.Drawing.Font('Segoe UI', 14)
 $items = @(
-  @('Asistente', 'IA · en línea', [System.Drawing.Color]::FromArgb(110, 150, 245)),
-  @('Música', 'Sin reproducción', [System.Drawing.Color]::FromArgb(150, 110, 230)),
-  @('Sistema', 'CPU 05% · RAM 35%', [System.Drawing.Color]::FromArgb(90, 190, 180)),
-  @('Eventos', 'en 4 d', [System.Drawing.Color]::FromArgb(240, 170, 100)),
-  @('Tareas', '0 pendientes', [System.Drawing.Color]::FromArgb(220, 110, 150)),
-  @('Clima', '9° · Muy nublado', [System.Drawing.Color]::FromArgb(120, 200, 240))
+  @('Asistente', 'IA · en línea', [System.Drawing.Color]::FromArgb(96, 165, 250)),
+  @('Música', 'En reproducción', [System.Drawing.Color]::FromArgb(150, 110, 230)),
+  @('Sistema', 'CPU 12% · GPU 8%', [System.Drawing.Color]::FromArgb(62, 185, 165)),
+  @('Eventos', 'en 45 min', [System.Drawing.Color]::FromArgb(230, 160, 75)),
+  @('Tareas', '2 pendientes', [System.Drawing.Color]::FromArgb(220, 105, 145)),
+  @('Clima', '21° · Despejado', [System.Drawing.Color]::FromArgb(85, 180, 230))
 )
-$x = $barX + 140
+$x = $barX + 136
 foreach ($item in $items) {
   $brush = New-Object System.Drawing.SolidBrush($item[2])
-  Rounded $g $x ($barY + 18) 200 68 16 $brush
-  TextCentered $g $item[0] $fontTitle $white $x ($barY + 18) 200 34
-  TextCentered $g $item[1] $fontSub $white $x ($barY + 50) 200 28
-  $x += 212
+  Rounded $g $x ($barY + 18) 204 76 16 $brush
+  $brush.Dispose()
+  TextCentered $g $item[0] $fontTitle $white $x ($barY + 20) 204 34
+  TextCentered $g $item[1] $fontSub $white $x ($barY + 54) 204 28
+  $x += 214
 }
+Rounded $g ($barX + 1430) ($barY + 34) 36 44 10 $ctrlBrush
+TextCentered $g '+' (New-Object System.Drawing.Font('Segoe UI', 20, [System.Drawing.FontStyle]::Bold)) $white ($barX + 1430) ($barY + 32) 36 46
+Rounded $g ($barX + 1474) ($barY + 34) 36 44 10 $ctrlBrush
+TextCentered $g '⚙' (New-Object System.Drawing.Font('Segoe UI', 18)) $white ($barX + 1474) ($barY + 32) 36 46
+
 Save-Bmp24 $bmp (Join-Path $dir 'gallery_real.bmp')
 $fontTitle.Dispose(); $grad.Dispose(); $g.Dispose(); $bmp.Dispose()
 
-# ── Imagen 2: un panel de módulos (1600x520) ──
-$bmp2 = New-Object System.Drawing.Bitmap 1600, 520
+# ── Imagen 2: paneles modernos (Sistema + Enfoque + Eventos) (1600x460) ──
+$bmp2 = New-Object System.Drawing.Bitmap 1600, 460
 $g2 = [System.Drawing.Graphics]::FromImage($bmp2)
 $g2.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
-$all2 = New-Object System.Drawing.Rectangle 0, 0, 1600, 520
-$grad2 = New-Object System.Drawing.Drawing2D.LinearGradientBrush($all2, [System.Drawing.Color]::FromArgb(12, 24, 52), [System.Drawing.Color]::FromArgb(58, 30, 104), [System.Drawing.Drawing2D.LinearGradientMode]::Horizontal)
+$g2.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::ClearTypeGridFit
+$all2 = New-Object System.Drawing.Rectangle 0, 0, 1600, 460
+$grad2 = New-Object System.Drawing.Drawing2D.LinearGradientBrush($all2, [System.Drawing.Color]::FromArgb(12, 20, 44), [System.Drawing.Color]::FromArgb(44, 24, 82), [System.Drawing.Drawing2D.LinearGradientMode]::Horizontal)
 $g2.FillRectangle($grad2, $all2)
-$cardBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(24, 32, 56))
-Rounded $g2 220 70 1160 380 28 $cardBrush
 
-$fontH = New-Object System.Drawing.Font('Segoe UI', 30, [System.Drawing.FontStyle]::Bold)
-$fontRow = New-Object System.Drawing.Font('Segoe UI', 22, [System.Drawing.FontStyle]::Bold)
-$g2.DrawString('Eventos', $fontH, $white, 270, 105)
-$g2.DrawString('Próximo evento · iCal', $fontSub, $muted, 270, 150)
+$cardBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(22, 30, 54))
+$rowBrush  = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(35, 47, 78))
+$fontH     = New-Object System.Drawing.Font('Segoe UI', 26, [System.Drawing.FontStyle]::Bold)
+$fontRow   = New-Object System.Drawing.Font('Segoe UI', 17, [System.Drawing.FontStyle]::Bold)
+$fontBig   = New-Object System.Drawing.Font('Segoe UI', 44, [System.Drawing.FontStyle]::Bold)
 
+# Tarjeta izquierda: Eventos
+Rounded $g2 70 46 710 340 24 $cardBrush
+$g2.DrawString('Eventos y Agenda', $fontH, $white, 108, 76)
+$g2.DrawString('Sincronizado con iCal y eventos locales', $fontSub, $muted, 108, 120)
 $rows = @(
-  @('Tarea caminando', '28 nov 2026 a las 19:00 · en 1 h 19 min'),
-  @('Reunión de equipo', '29 nov 2026 a las 10:30 · en 1 d'),
-  @('Renovación plan', '01 dic 2026 a las 09:00 · en 3 d')
+  @('Daily de equipo', 'Hoy 10:30 · en 45 min'),
+  @('Revisión de diseño', 'Mañana 16:00 · Local'),
+  @('Entrega sprint', 'Viernes 12:00 · Google iCal')
 )
-$y = 210
-foreach ($row in $rows) {
-  Rounded $g2 270 $y 1060 72 14 (New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(38, 50, 80)))
-  $g2.DrawString($row[0], $fontRow, $white, 300, ($y + 8))
-  $g2.DrawString($row[1], $fontSub, $muted, 300, ($y + 38))
-  $y += 84
+$ry = 170
+foreach ($r in $rows) {
+  Rounded $g2 108 $ry 634 60 12 $rowBrush
+  $g2.DrawString($r[0], $fontRow, $white, 128, ($ry + 5))
+  $g2.DrawString($r[1], $fontSub, $muted, 128, ($ry + 31))
+  $ry += 70
 }
-$g2.DrawString('Módulos en vivo en el borde de tu pantalla', $fontSub, $muted, 270, 470)
-Save-Bmp24 $bmp2 (Join-Path $dir 'gallery_illustration.bmp')
-$fontH.Dispose(); $fontRow.Dispose(); $fontSub.Dispose(); $muted.Dispose(); $grad2.Dispose(); $cardBrush.Dispose(); $g2.Dispose(); $bmp2.Dispose()
 
-'Imágenes de galería generadas'
+# Tarjeta derecha: Sistema + Enfoque
+Rounded $g2 820 46 710 340 24 $cardBrush
+$g2.DrawString('Sistema y Enfoque', $fontH, $white, 858, 76)
+$g2.DrawString('CPU, RAM y GPU en vivo · Pomodoro 25/5', $fontSub, $muted, 858, 120)
+Rounded $g2 858 172 634 62 12 $rowBrush
+$g2.DrawString('CPU 12%   ·   RAM 34%   ·   GPU 8%', $fontRow, $white, 882, 189)
+Rounded $g2 858 250 634 106 16 $rowBrush
+$g2.DrawString('24:15', $fontBig, $white, 886, 266)
+$g2.DrawString('Sesión de enfoque activa', $fontSub, $muted, 1110, 294)
+
+$g2.DrawString('12 módulos modulares, comandos de voz e IA compatible con OpenAI', $fontSub, $muted, 70, 412)
+Save-Bmp24 $bmp2 (Join-Path $dir 'gallery_illustration.bmp')
+
+$fontH.Dispose(); $fontRow.Dispose(); $fontBig.Dispose(); $fontSub.Dispose()
+$muted.Dispose(); $tileBrush.Dispose(); $ctrlBrush.Dispose(); $accent.Dispose()
+$cardBrush.Dispose(); $rowBrush.Dispose(); $grad2.Dispose(); $g2.Dispose(); $bmp2.Dispose()
+
+'Imágenes de galería actualizadas'

@@ -1,6 +1,8 @@
 mod apps;
+mod autostart;
 mod calendar;
 mod media;
+mod monitors;
 mod system_stats;
 mod voice;
 
@@ -234,30 +236,7 @@ fn is_fullscreen_active() -> Result<bool, String> {
             let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
             let popup = (style & 0x80000000) != 0;
             let no_caption = (style & 0x00C00000) == 0;
-            let result = popup || no_caption;
-            if result {
-                let line = format!(
-                    "class={} style=0x{:08X} rect=({},{},{},{}) screen={}x{}\n",
-                    class_name,
-                    style,
-                    rect.left,
-                    rect.top,
-                    rect.right,
-                    rect.bottom,
-                    screen_w,
-                    screen_h
-                );
-                let path = std::env::temp_dir().join("barra_fs_debug.log");
-                use std::io::Write;
-                if let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)
-                {
-                    let _ = file.write_all(line.as_bytes());
-                }
-            }
-            Ok(result)
+            Ok(popup || no_caption)
         }
     }
 
@@ -303,6 +282,95 @@ fn get_cursor_position() -> Result<(i32, i32), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_shortcuts(["alt+space", "alt+b", "alt+p"])
+                .expect("atajos globales")
+                .with_handler(|app, shortcut, event| {
+                    use tauri::{Emitter, Manager};
+                    use tauri_plugin_global_shortcut::ShortcutState;
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let action = if shortcut.to_string().contains("Space") {
+                        "asistente"
+                    } else if shortcut.to_string().to_lowercase().contains('b') {
+                        "buscador"
+                    } else {
+                        "pomodoro"
+                    };
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                        let _ = app.emit("global-shortcut", action);
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            use tauri::menu::{MenuBuilder, MenuItem, PredefinedMenuItem};
+            use tauri::tray::{TrayIconBuilder, TrayIconEvent};
+            use tauri::{Emitter, Manager};
+
+            let toggle = MenuItem::new(
+                app.handle(),
+                "Mostrar / ocultar Barra",
+                true,
+                Some("toggle"),
+            )?;
+            let settings = MenuItem::new(app.handle(), "Ajustes", true, Some("settings"))?;
+            let quit = PredefinedMenuItem::quit(app.handle(), Some("Salir"))?;
+            let menu = MenuBuilder::new(app.handle())
+                .item(&toggle)
+                .item(&settings)
+                .item(&PredefinedMenuItem::separator(app.handle())?)
+                .item(&quit)
+                .build()?;
+
+            let icon = app.default_window_icon().cloned().unwrap_or_else(|| {
+                tauri::image::Image::from_path(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/icons/32x32.png"
+                ))
+                .expect("icono de bandeja")
+            });
+
+            TrayIconBuilder::with_id("barra-tray")
+                .icon(icon)
+                .tooltip("Barra")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::DoubleClick { .. } = event {
+                        if let Some(window) = tray.app_handle().get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                })
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "toggle" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            if window.is_visible().unwrap_or(false) {
+                                let _ = window.hide();
+                            } else {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                    }
+                    "settings" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                            let _ = window.emit("tray-settings", ());
+                        }
+                    }
+                    _ => {}
+                })
+                .build(app)?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             load_ai_config,
             save_ai_config,
@@ -324,7 +392,12 @@ pub fn run() {
             media::media_control,
             get_cursor_position,
             get_installed_modules,
-            is_fullscreen_active
+            is_fullscreen_active,
+            autostart::is_autostart_enabled,
+            autostart::set_autostart,
+            monitors::list_monitors,
+            monitors::get_monitor_rect,
+            monitors::is_fullscreen_on_monitor
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar la barra");

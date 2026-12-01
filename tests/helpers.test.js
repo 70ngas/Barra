@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  pad, fmtTime, norm, taskLabel, notifId, findApp,
+  parseTaskTime, stripTaskTime, eventInfo, getUpcomingEvents,
+  respond, clockParts
+} from '../src/utils/helpers.js';
+
+const NOW = new Date('2026-12-01T09:00:00');
+
+test('pad y fmtTime', () => {
+  assert.equal(pad(7), '07');
+  assert.equal(pad(12), '12');
+  assert.equal(fmtTime(1500), '25:00');
+  assert.equal(fmtTime(65), '01:05');
+});
+
+test('norm quita acentos', () => {
+  assert.equal(norm('Reunión'), 'Reunion');
+  assert.equal(norm('MÚSICA'), 'MUSICA');
+});
+
+test('notifId es estable y positivo', () => {
+  const a = notifId('tarea:1');
+  assert.equal(a, notifId('tarea:1'));
+  assert.ok(a > 0 && a < 2147483648);
+});
+
+test('taskLabel incluye la fecha cuando hay due', () => {
+  const plain = taskLabel({ t: 'Comprar pan', due: null });
+  assert.equal(plain, 'Comprar pan');
+  const dated = taskLabel({ t: 'Comprar pan', due: '2026-12-01T18:00:00Z' });
+  assert.match(dated, /Comprar pan \(/);
+});
+
+test('findApp coincide por exacto, prefijo y contenido', () => {
+  const apps = [
+    { name: 'Chrome', path: 'c' },
+    { name: 'Visual Studio Code', path: 'v' }
+  ];
+  assert.equal(findApp('chrome', apps).path, 'c');
+  assert.equal(findApp('visual', apps).path, 'v');
+  assert.equal(findApp('studio', apps).path, 'v');
+  assert.equal(findApp('no existe', apps), null);
+});
+
+test('parseTaskTime sin hora explícita devuelve null', () => {
+  assert.equal(parseTaskTime('mañana'), null);
+  assert.equal(parseTaskTime('recuérdame comprar pan'), null);
+});
+
+test('parseTaskTime interpreta hora, mañana y día de la semana', () => {
+  const tomorrow = parseTaskTime('dentista mañana a las 10:30');
+  assert.ok(tomorrow);
+  assert.equal(new Date(tomorrow).getHours(), 10);
+  assert.equal(new Date(tomorrow).getMinutes(), 30);
+
+  const weekday = parseTaskTime('reunión viernes a las 9');
+  assert.equal(new Date(weekday).getDay(), 5);
+});
+
+test('stripTaskTime quita la fecha del texto', () => {
+  assert.equal(stripTaskTime('dentista mañana a las 10'), 'dentista');
+  assert.equal(stripTaskTime('llamar a Ana el viernes a las 9'), 'llamar a Ana el');
+});
+
+test('clockParts', () => {
+  assert.equal(clockParts(NOW).time, '09:00');
+});
+
+test('eventInfo sin evento', () => {
+  const e = eventInfo(NOW, null);
+  assert.equal(e.empty, true);
+  assert.equal(e.label, 'Sin eventos');
+});
+
+test('eventInfo con evento', () => {
+  const ev = { title: 'Caminata', start: '2026-12-01T19:00:00', all_day: false, source: 'Local' };
+  const e = eventInfo(NOW, ev);
+  assert.equal(e.label, 'Caminata');
+  assert.equal(e.hour, '19:00');
+  assert.equal(e.empty, undefined);
+});
+
+test('getUpcomingEvents descarta duplicados y ordena', () => {
+  const real = { title: 'Caminata', start: '2026-12-01T19:00:00' };
+  const locals = [{ id: 1, title: 'caminata', start: '2026-12-01T19:05:00' }];
+  const list = getUpcomingEvents(NOW, real, locals);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].title, 'Caminata');
+});
+
+test('respond añade tarea en español', () => {
+  const r = respond('añadir tarea: dentista mañana a las 10', [], '', NOW, null, null, 'es');
+  assert.equal(r.task, 'dentista');
+  assert.ok(r.due);
+});
+
+test('respond añade tarea en inglés', () => {
+  const r = respond('add task: dentist tomorrow at 10', [], '', NOW, null, null, 'en');
+  assert.equal(r.task, 'dentist');
+  assert.ok(r.due);
+});
+
+test('respond añade nota', () => {
+  const r = respond('anota que compré café', [], '', NOW, null, null, 'es');
+  assert.equal(r.note, 'compré café');
+});
+
+test('respond lista tareas pendientes con fecha', () => {
+  const tasks = [{ t: 'Pagar', done: false, due: '2026-12-02T10:00:00Z' }];
+  const r = respond('¿qué tengo pendiente?', tasks, '', NOW, null, null, 'es');
+  assert.match(r.text, /Pagar/);
+});

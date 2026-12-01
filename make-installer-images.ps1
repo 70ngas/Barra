@@ -1,13 +1,22 @@
-﻿Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing
 
 $dir = Join-Path $PSScriptRoot 'src-tauri\icons'
 if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
 
-$white = [System.Drawing.Brushes]::White
-$muted = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(170, 185, 215))
-$dark = [System.Drawing.Color]::FromArgb(12, 24, 52)
-$purple = [System.Drawing.Color]::FromArgb(58, 30, 104)
-$accent = [System.Drawing.Color]::FromArgb(121, 176, 255)
+$white  = [System.Drawing.Brushes]::White
+$muted  = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(165, 180, 210))
+$bgTop  = [System.Drawing.Color]::FromArgb(11, 16, 32)
+$bgBot  = [System.Drawing.Color]::FromArgb(26, 29, 58)
+$dockBg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(30, 41, 68))
+$dotBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(220, 255, 255, 255))
+
+$tileColors = @(
+  [System.Drawing.Color]::FromArgb(96, 165, 250),   # Azul
+  [System.Drawing.Color]::FromArgb(167, 139, 250),  # Violeta
+  [System.Drawing.Color]::FromArgb(52, 211, 153),   # Esmeralda
+  [System.Drawing.Color]::FromArgb(251, 191, 36),   # Ámbar
+  [System.Drawing.Color]::FromArgb(244, 114, 182)   # Rosa
+)
 
 function Save-Bmp24($bitmap, $path) {
   $rect = New-Object System.Drawing.Rectangle 0, 0, $bitmap.Width, $bitmap.Height
@@ -28,34 +37,39 @@ function Rounded($g, $x, $y, $w, $h, $r, $brush) {
   $path.Dispose()
 }
 
-function Shield($g, $cx, $top, $w, $h, $brush) {
-  $pts = @(
-    (New-Object System.Drawing.PointF ([single]$cx), ([single]$top)),
-    (New-Object System.Drawing.PointF ([single]($cx + $w / 2)), ([single]($top + $h * 0.16))),
-    (New-Object System.Drawing.PointF ([single]($cx + $w / 2)), ([single]($top + $h * 0.58))),
-    (New-Object System.Drawing.PointF ([single]$cx), ([single]($top + $h))),
-    (New-Object System.Drawing.PointF ([single]($cx - $w / 2)), ([single]($top + $h * 0.58))),
-    (New-Object System.Drawing.PointF ([single]($cx - $w / 2)), ([single]($top + $h * 0.16)))
-  )
-  $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $path.AddPolygon($pts)
-  $g.FillPath($brush, $path)
-  $path.Dispose()
+function Draw-DockLogo($g, $x, $y, $w, $h) {
+  Rounded $g $x $y $w $h ([Math]::Max(4, [int]($h * 0.35))) $dockBg
+  $pad = [int]($w * 0.08)
+  $gap = [Math]::Max(2, [int]($w * 0.04))
+  $tw = [int](($w - 2 * $pad - 4 * $gap) / 5)
+  $th = [int]($h * 0.62)
+  $ty = $y + [int](($h - $th) / 2)
+  $tx = $x + $pad
+  foreach ($c in $tileColors) {
+    $b = New-Object System.Drawing.SolidBrush($c)
+    Rounded $g $tx $ty $tw $th ([Math]::Max(2, [int]($tw * 0.25))) $b
+    $b.Dispose()
+    $tx += $tw + $gap
+  }
 }
 
 # ── Cabecera 150x57 ──
 $bmp = New-Object System.Drawing.Bitmap 150, 57
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::ClearTypeGridFit
 $all = New-Object System.Drawing.Rectangle 0, 0, 150, 57
-$grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush($all, $dark, $purple, [System.Drawing.Drawing2D.LinearGradientMode]::Horizontal)
+$grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush($all, $bgTop, $bgBot, [System.Drawing.Drawing2D.LinearGradientMode]::Horizontal)
 $g.FillRectangle($grad, $all)
-Shield $g 20 12 22 30 $white
-$g.DrawString('BARRA', (New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)), $white, 38, 14)
-$g.DrawString('DOCK INTELIGENTE', (New-Object System.Drawing.Font('Segoe UI', 6)), $muted, 39, 36)
-Rounded $g 120 24 6 6 3 (New-Object System.Drawing.SolidBrush($accent))
-Rounded $g 130 24 6 6 3 (New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(150,110,230)))
-Rounded $g 140 24 6 6 3 (New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(90,190,180)))
+
+# Mini logo dock a la izquierda
+Draw-DockLogo $g 10 18 46 20
+$g.DrawString('BARRA', (New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)), $white, 63, 12)
+$g.DrawString('Dock para Windows', (New-Object System.Drawing.Font('Segoe UI', 6)), $muted, 64, 33)
+$lineBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(96, 165, 250))
+$g.FillRectangle($lineBrush, 0, 55, 150, 2)
+$lineBrush.Dispose()
+
 Save-Bmp24 $bmp (Join-Path $dir 'header.bmp')
 $grad.Dispose(); $g.Dispose(); $bmp.Dispose()
 
@@ -63,22 +77,38 @@ $grad.Dispose(); $g.Dispose(); $bmp.Dispose()
 $bmp2 = New-Object System.Drawing.Bitmap 164, 314
 $g2 = [System.Drawing.Graphics]::FromImage($bmp2)
 $g2.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+$g2.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::ClearTypeGridFit
 $all2 = New-Object System.Drawing.Rectangle 0, 0, 164, 314
-$grad2 = New-Object System.Drawing.Drawing2D.LinearGradientBrush($all2, $dark, $purple, [System.Drawing.Drawing2D.LinearGradientMode]::Vertical)
+$grad2 = New-Object System.Drawing.Drawing2D.LinearGradientBrush($all2, $bgTop, $bgBot, [System.Drawing.Drawing2D.LinearGradientMode]::Vertical)
 $g2.FillRectangle($grad2, $all2)
-Shield $g2 82 40 40 52 $white
-$g2.DrawString('BARRA', (New-Object System.Drawing.Font('Segoe UI', 20, [System.Drawing.FontStyle]::Bold)), $white, 18, 122)
-$g2.DrawString('Dock flotante para', (New-Object System.Drawing.Font('Segoe UI', 9)), $muted, 18, 158)
-$g2.DrawString('Windows', (New-Object System.Drawing.Font('Segoe UI', 9)), $muted, 18, 173)
-$colors = @($accent, [System.Drawing.Color]::FromArgb(150,110,230), [System.Drawing.Color]::FromArgb(90,190,180), [System.Drawing.Color]::FromArgb(240,170,100), [System.Drawing.Color]::FromArgb(220,110,150))
-$x = 18
-foreach ($c in $colors) {
-  Rounded $g2 $x 206 24 24 7 (New-Object System.Drawing.SolidBrush($c))
-  $x += 28
-}
-$g2.DrawString('Módulos en vivo', (New-Object System.Drawing.Font('Segoe UI', 8)), $muted, 18, 244)
-$g2.DrawString('Instalador', (New-Object System.Drawing.Font('Segoe UI', 8)), $muted, 18, 284)
-Save-Bmp24 $bmp2 (Join-Path $dir 'sidebar.bmp')
-$grad2.Dispose(); $muted.Dispose(); $g2.Dispose(); $bmp2.Dispose()
 
-'Imagenes del instalador actualizadas'
+# Tarjeta superior con logo dock
+$cardBg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(22, 30, 54))
+Rounded $g2 14 28 136 74 16 $cardBg
+Draw-DockLogo $g2 26 48 112 34
+$cardBg.Dispose()
+
+$g2.DrawString('BARRA', (New-Object System.Drawing.Font('Segoe UI', 20, [System.Drawing.FontStyle]::Bold)), $white, 16, 118)
+$g2.DrawString('Dock inteligente para', (New-Object System.Drawing.Font('Segoe UI', 9)), $muted, 18, 154)
+$g2.DrawString('Windows 10 y 11', (New-Object System.Drawing.Font('Segoe UI', 9)), $muted, 18, 169)
+
+# Pastillas de módulos
+$pills = @('Asistente IA', 'Música SMTC', 'CPU · RAM · GPU', 'Clima · Enfoque')
+$py = 198
+$pillBg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(30, 40, 68))
+$fontPill = New-Object System.Drawing.Font('Segoe UI', 7.5)
+for ($i = 0; $i -lt $pills.Count; $i++) {
+  Rounded $g2 18 $py 128 18 6 $pillBg
+  $dotC = New-Object System.Drawing.SolidBrush($tileColors[$i])
+  Rounded $g2 24 ($py + 5) 8 8 4 $dotC
+  $dotC.Dispose()
+  $g2.DrawString($pills[$i], $fontPill, $white, 37, ($py + 3))
+  $py += 22
+}
+$pillBg.Dispose(); $fontPill.Dispose()
+
+$g2.DrawString('Instalador · v0.2.0', (New-Object System.Drawing.Font('Segoe UI', 8)), $muted, 18, 290)
+Save-Bmp24 $bmp2 (Join-Path $dir 'sidebar.bmp')
+$grad2.Dispose(); $muted.Dispose(); $dockBg.Dispose(); $dotBrush.Dispose(); $g2.Dispose(); $bmp2.Dispose()
+
+'Imagenes del instalador actualizadas (sin escudo)'
