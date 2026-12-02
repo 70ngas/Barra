@@ -42,7 +42,8 @@ export function useGithub(lang = 'es') {
       })
       .then(data => {
         if (!alive) return;
-        setEvents(data);
+        // GitHub no siempre los entrega en orden estricto por fecha.
+        setEvents([...data].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)));
         setError(null);
       })
       .catch(e => {
