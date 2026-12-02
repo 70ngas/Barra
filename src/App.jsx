@@ -125,6 +125,7 @@ export default function App() {
   const dragRef     = useRef(null);
   const recorderRef = useRef(null);
   const srRef = useRef(null);
+  const voiceRef = useRef(null);
   const speakRef    = useRef(false);
   const meetingKeyRef = useRef(null);
   const hotCountRef = useRef(0);
@@ -141,6 +142,7 @@ export default function App() {
     let untray, unshortcut;
     listen('tray-settings', () => { setPanel(null); setSettings(true); }).then(fn => { untray = fn; }).catch(() => {});
     listen('global-shortcut', action => {
+      if (action === 'voz') { voiceRef.current?.(); return; }
       if (action === 'asistente' || action === 'buscador' || action === 'pomodoro') {
         setSettings(false);
         setPanel(prev => prev === action ? null : action);
@@ -675,6 +677,8 @@ export default function App() {
     }
   };
 
+  useEffect(() => { voiceRef.current = toggleVoice; });
+
   // ── Render panel ──
   const renderPanel = () => {
     switch (panel) {
@@ -754,7 +758,7 @@ export default function App() {
           <button className={'tile icon ' + (listening ? 'listening' : '')} onClick={toggleVoice}
             data-tauri-drag-region="false"
             onMouseDown={e => e.stopPropagation()}
-            title={listening ? 'Escuchando… clic para terminar' : 'Asistente de voz'}>
+            title={listening ? 'Escuchando… clic o Alt+M para terminar' : 'Asistente de voz (Alt+M)'}>
             {listening ? <Square size={14} fill="currentColor" /> : <Mic size={17} />}
           </button>
           <div className="sep" data-tauri-drag-region />
