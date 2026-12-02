@@ -3,6 +3,7 @@ import { Music, Play, Pause, SkipBack, SkipForward } from 'lucide-react';
 
 export default function MusicaPanel({ media, onControl, lang }) {
   const en = lang === 'en';
+  const playLabel = media?.is_playing ? (en ? 'Pause' : 'Pausar') : (en ? 'Play' : 'Reproducir');
   return (
     <>
       <h3>
@@ -24,17 +25,18 @@ export default function MusicaPanel({ media, onControl, lang }) {
             {media.album && <div className="media-album">{media.album}</div>}
           </div>
           <div className="media-controls">
-            <button className="media-btn" onClick={() => onControl('prev')} title={en ? 'Previous' : 'Anterior'}>
+            <button className="media-btn" onClick={() => onControl('prev')} title={en ? 'Previous' : 'Anterior'} aria-label={en ? 'Previous' : 'Anterior'}>
               <SkipBack size={18} />
             </button>
             <button
               className="media-btn primary"
               onClick={() => onControl('play_pause')}
-              title={media.is_playing ? (en ? 'Pause' : 'Pausar') : (en ? 'Play' : 'Reproducir')}
+              title={playLabel}
+              aria-label={playLabel}
             >
               {media.is_playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
             </button>
-            <button className="media-btn" onClick={() => onControl('next')} title={en ? 'Next' : 'Siguiente'}>
+            <button className="media-btn" onClick={() => onControl('next')} title={en ? 'Next' : 'Siguiente'} aria-label={en ? 'Next' : 'Siguiente'}>
               <SkipForward size={18} />
             </button>
           </div>

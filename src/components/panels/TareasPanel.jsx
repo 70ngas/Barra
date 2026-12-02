@@ -26,6 +26,7 @@ export default function TareasPanel({ tasks, setTasks, onDelete, lang }) {
             <input
               type="checkbox"
               checked={t.done}
+              aria-label={t.t}
               onChange={() => setTasks(ts => ts.map((x, j) => (j === i ? { ...x, done: !x.done } : x)))}
             />
             <span>
@@ -36,7 +37,7 @@ export default function TareasPanel({ tasks, setTasks, onDelete, lang }) {
                 </small>
               )}
             </span>
-            <button onClick={() => onDelete(i)} title={en ? 'Delete' : 'Eliminar'}>
+            <button onClick={() => onDelete(i)} title={en ? 'Delete' : 'Eliminar'} aria-label={en ? 'Delete' : 'Eliminar'}>
               <Trash2 size={13} />
             </button>
           </div>
@@ -46,6 +47,7 @@ export default function TareasPanel({ tasks, setTasks, onDelete, lang }) {
         type="text"
         value={value}
         placeholder={en ? 'New task' : 'Nueva tarea'}
+        aria-label={en ? 'New task' : 'Nueva tarea'}
         style={{ marginTop: 8, width: '100%' }}
         onChange={e => setValue(e.target.value)}
         onKeyDown={e => {
@@ -53,7 +55,7 @@ export default function TareasPanel({ tasks, setTasks, onDelete, lang }) {
         }}
       />
       <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-        <input type="datetime-local" value={due} onChange={e => setDue(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+        <input type="datetime-local" value={due} onChange={e => setDue(e.target.value)} style={{ flex: 1, minWidth: 0 }} aria-label={en ? 'Due date' : 'Fecha límite'} />
         <button className="btn" onClick={add}>
           {en ? 'Add' : 'Añadir'}
         </button>

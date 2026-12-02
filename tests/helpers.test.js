@@ -120,3 +120,29 @@ test('weatherCityFrom extrae la ciudad de la pregunta', () => {
   assert.equal(weatherCityFrom('¿qué tiempo hace en Río Cuarto, Córdoba?'), 'Río Cuarto, Córdoba');
   assert.equal(weatherCityFrom('¿qué tiempo hace?'), '');
 });
+
+test('weatherCityFrom entiende preguntas en inglés', () => {
+  assert.equal(weatherCityFrom('what is the weather in London?'), 'London');
+  assert.equal(weatherCityFrom('weather in New York'), 'New York');
+});
+
+test('eventInfo en inglés', () => {
+  const e = eventInfo(NOW, null, 'en');
+  assert.equal(e.empty, true);
+  assert.equal(e.label, 'No events');
+  assert.equal(e.wait, 'no events');
+});
+
+test('getUpcomingEvents ordena por hora de inicio', () => {
+  const local = [
+    { id: 1, title: 'Tarde', start: '2026-12-01T18:00:00' },
+    { id: 2, title: 'Mañana', start: '2026-12-01T10:00:00' }
+  ];
+  const list = getUpcomingEvents(NOW, null, local);
+  assert.deepEqual(list.map(e => e.title), ['Mañana', 'Tarde']);
+});
+
+test('respond añade nota en inglés', () => {
+  const r = respond('add note: buy coffee', [], '', NOW, null, null, 'en');
+  assert.equal(r.note, 'buy coffee');
+});

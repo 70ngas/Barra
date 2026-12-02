@@ -58,7 +58,9 @@ const WELCOME = {
 const welcomeFor = lang => WELCOME[lang] || WELCOME.es;
 // Los saludos contextuales no se acumulan entre sesiones.
 const GREETING_RE = /^(Buenos días|Buenas tardes|Buenas noches|Good morning|Good afternoon|Good evening)[\s,]/i;
-const withoutGreetings = list => (list || []).filter(m => !(m.role === 'bot' && (m.greeting || GREETING_RE.test(m.text || ''))));
+const withoutGreetings = list => (Array.isArray(list) ? list : []).filter(
+  m => m && !(m.role === 'bot' && (m.greeting || GREETING_RE.test(m.text || '')))
+);
 const NOTES_ES = 'Ideas sueltas:\n· Probar la barra arriba\n· Añadir un módulo nuevo';
 const NOTES_EN = 'Loose ideas:\n· Try the bar at the top\n· Add a new module';
 const CHAT_MAX = 80;
@@ -104,7 +106,8 @@ export default function App() {
     try {
       if (!localStorage.getItem('tasks_v1')) { localStorage.removeItem('tasks'); localStorage.setItem('tasks_v1', '1'); }
     } catch {}
-    return load('tasks', []);
+    const saved = load('tasks', []);
+    return Array.isArray(saved) ? saved : [];
   });
   const [notes, setNotes] = useState(() => {
     const stored = load('notes', '');
@@ -451,6 +454,37 @@ export default function App() {
     return () => document.removeEventListener('click', h);
   }, [panel, settings, picker]);
 
+  // ── Atajos: Ctrl+1…9 abre el módulo N, Ctrl+0/Esc cierra ──
+  useEffect(() => {
+    const onKey = e => {
+      const el = e.target;
+      const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+      if (typing) return;
+      if (e.key === 'Escape') {
+        if (settings) setSettings(false);
+        else if (picker) setPicker(false);
+        else if (panel) setPanel(null);
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key === '0') {
+        e.preventDefault();
+        setPanel(null);
+        return;
+      }
+      const n = Number(e.key);
+      if (!Number.isInteger(n) || n < 1 || n > 9) return;
+      const id = widgets[n - 1];
+      if (!id || !MODULES[id]) return;
+      e.preventDefault();
+      setSettings(false);
+      setPicker(false);
+      setPanel(prev => (prev === id ? null : id));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [widgets, panel, picker, settings]);
+
   // ── Drag ──
   const startDrag = e => {
     if (e.target.closest('button, input, textarea')) return;
@@ -778,7 +812,7 @@ export default function App() {
   // ── Render panel ──
   const renderPanel = () => {
     switch (panel) {
-      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!aiConfig.api_key.trim()} lang={lang} face={<AssistantFace mood={faceMood} size={30} />} memory={memory} onForget={() => setName('')} />;
+      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!String(aiConfig.api_key || '').trim()} lang={lang} face={<AssistantFace mood={faceMood} size={30} />} memory={memory} onForget={() => setName('')} />;
       case 'musica':    return <MusicaPanel media={media} onControl={controlMedia} lang={lang} />;
       case 'sistema':   return <SistemaPanel stats={stats} lang={lang} />;
       case 'agenda':    return <AgendaPanel now={now} upcomingEvents={upcomingEvents} onAddLocalEvent={handleAddLocalEvent} onDeleteLocalEvent={deleteLocalEvent} lang={lang} />;
@@ -820,6 +854,12 @@ export default function App() {
     aiModels, aiModelsError, onLoadModels: loadAiModels
   };
 
+  const voiceLabel = listening
+    ? tr('Escuchando… clic o Alt+M para terminar', 'Listening… click or Alt+M to stop')
+    : tr('Asistente de voz (Alt+M)', 'Voice assistant (Alt+M)');
+  const addModulesLabel = tr('Añadir / quitar módulos', 'Add / remove modules');
+  const settingsLabel = tr('Ajustes de la barra', 'Bar settings');
+
   return (
     <div className={'app ' + (theme === 'light' ? 'light ' : '') + (size === 's' ? 'size-s ' : '') + (size === 'l' ? 'size-l ' : '')} data-edge={edge}>
       <div className="wrap" style={edge === 'top' ? { top: 0 } : { bottom: 0 }}>
@@ -832,6 +872,8 @@ export default function App() {
               exit={{ opacity: 0, y: edge === 'top' ? -10 : 10, scale: 0.97 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               className="panel"
+              role="dialog"
+              aria-label={MODULES[panel] ? (lang === 'en' ? MODULES[panel].en : MODULES[panel].label) : ''}
             >
               <div className="panel-tools">
                 {panel === 'asistente' && (
@@ -855,27 +897,32 @@ export default function App() {
           </motion.div>
         )}
 
-        <div className="dock" onMouseDown={startDrag}>
+        <div className="dock" onMouseDown={startDrag} role="toolbar" aria-label={tr('Módulos de la barra', 'Bar modules')}>
           <span className="grip" data-tauri-drag-region onMouseDown={startDrag} title={tr('Arrastrar barra', 'Drag bar')}>
             <GripVertical size={16} />
           </span>
           <button className={'tile icon ' + (listening ? 'listening' : '')} onClick={toggleVoice}
             data-tauri-drag-region="false"
             onMouseDown={e => e.stopPropagation()}
-            title={listening ? tr('Escuchando… clic o Alt+M para terminar', 'Listening… click or Alt+M to stop') : tr('Asistente de voz (Alt+M)', 'Voice assistant (Alt+M)')}>
+            title={voiceLabel} aria-label={voiceLabel} aria-pressed={listening}>
             {listening ? <Square size={14} fill="currentColor" /> : <Mic size={17} />}
           </button>
           <div className="sep" data-tauri-drag-region />
           <div className="widgets">
-            {widgets.map(id => {
+            {widgets.map((id, idx) => {
               if (!MODULES[id]) return null;
               const ModIcon = MODULES[id].icon;
+              const name = lang === 'en' ? MODULES[id].en : MODULES[id].label;
               return (
                 <motion.button
                   key={id} layout
                   whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
                   className={'tile ' + (panel === id ? 'active ' : '') + (id === 'sistema' && systemHot ? 'alert' : '')}
                   data-widget={id} draggable
+                  title={`${name} · Ctrl+${idx + 1}`}
+                  aria-label={name}
+                  aria-pressed={panel === id}
+                  aria-keyshortcuts={`Control+${idx + 1}`}
                   onDragStart={() => dragRef.current = id}
                   onDragOver={e => e.preventDefault()}
                   onDrop={e => drop(e, id)}
@@ -902,7 +949,7 @@ export default function App() {
                         : id === 'agenda'
                         ? eventInfo(now, nextEvent, lang).wait
                         : id === 'asistente'
-                        ? (aiConfig.api_key.trim() ? tr('IA · en línea', 'AI · online') : tr('Local · sin envío', 'Local · no upload'))
+                        ? (String(aiConfig.api_key || '').trim() ? tr('IA · en línea', 'AI · online') : tr('Local · sin envío', 'Local · no upload'))
                         : id === 'clima'
                         ? (weather?.error
                             ? (weather.error === 'notfound' ? tr('Ciudad no encontrada', 'City not found') : tr('Sin conexión', 'Offline'))
@@ -922,11 +969,11 @@ export default function App() {
           </div>
           <div className="sep" data-tauri-drag-region />
           <div className="dock-actions">
-            <button className="ctrl" title={tr('Añadir / quitar módulos', 'Add / remove modules')} onClick={() => { setPicker(true); setPanel(null); }}>
+            <button className="ctrl" title={addModulesLabel} aria-label={addModulesLabel} aria-haspopup="dialog" onClick={() => { setPicker(true); setPanel(null); }}>
               <Plus size={16} />
             </button>
             <button className={'ctrl ' + (settings || panel === 'ajustes' ? 'active' : '')}
-              title={tr('Ajustes de la barra', 'Bar settings')} onClick={() => { setSettings(true); setPanel(null); }}>
+              title={settingsLabel} aria-label={settingsLabel} aria-haspopup="dialog" onClick={() => { setSettings(true); setPanel(null); }}>
               <Settings size={16} />
             </button>
           </div>
@@ -939,9 +986,10 @@ export default function App() {
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={e => { if (e.target === e.currentTarget) setPicker(false); }}>
             <motion.div className="modal picker"
+              role="dialog" aria-modal="true" aria-label={tr('Módulos', 'Modules')}
               initial={{ opacity: 0, scale: 0.94, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }} transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}>
-              <button className="close" onClick={() => setPicker(false)}><X size={16} /></button>
+              <button className="close" onClick={() => setPicker(false)} aria-label={t(lang, 'closePanel')}><X size={16} /></button>
               <h2>{tr('Módulos', 'Modules')}</h2>
               <div className="sub">{tr('Personaliza qué módulos ver en la barra', 'Choose which modules appear on the bar')}</div>
               <div className="picker-grid">
@@ -969,9 +1017,10 @@ export default function App() {
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={e => { if (e.target === e.currentTarget) setSettings(false); }}>
             <motion.div className="modal"
+              role="dialog" aria-modal="true" aria-label={t(lang, 'settingsTitle')}
               initial={{ opacity: 0, scale: 0.94, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }} transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}>
-              <button className="close" onClick={() => setSettings(false)}><X size={16} /></button>
+              <button className="close" onClick={() => setSettings(false)} aria-label={t(lang, 'closePanel')}><X size={16} /></button>
               <AjustesForm {...ajustesProps} />
             </motion.div>
           </motion.div>
@@ -981,7 +1030,7 @@ export default function App() {
       {/* Toast */}
       <AnimatePresence>
         {toast && (
-          <motion.div className="toast"
+          <motion.div className="toast" role="status" aria-live="polite"
             initial={{ opacity: 0, y: 16, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }} transition={{ duration: 0.18 }}>
             {toast}

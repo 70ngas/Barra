@@ -28,7 +28,7 @@ export function useAssistantMemory(lang = 'es') {
     const part = hour < 12 ? (en ? 'Good morning' : 'Buenos días')
       : hour < 20 ? (en ? 'Good afternoon' : 'Buenas tardes')
       : (en ? 'Good evening' : 'Buenas noches');
-    const pend = tasks.filter(t => !t.done).length;
+    const pend = (Array.isArray(tasks) ? tasks : []).filter(t => !t.done).length;
     const ev = nextEvent?.title;
     let text = `${part}${name}.`;
     if (pend) text += en ? ` You have ${pend} pending task(s).` : ` Tienes ${pend} tarea(s) pendiente(s).`;
