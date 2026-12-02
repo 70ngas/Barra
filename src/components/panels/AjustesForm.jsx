@@ -1,5 +1,4 @@
 import React from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { Settings } from 'lucide-react';
 import { LANGS, t } from '../../i18n/index.js';
 
@@ -157,23 +156,6 @@ export default function AjustesForm({
         <option value="gl">Galego (gl)</option>
       </select>
       <div className="foot"><button onClick={onLoadModels}>{L('loadModels')}</button></div>
-
-      <p><strong>{en ? 'Voice test' : 'Prueba de voz'}</strong></p>
-      <div className="foot">
-        <button onClick={() => invoke('speak', { text: en ? 'Hello, I am Barra' : 'Hola, soy Barra' })
-          .then(() => alert(en ? 'Voice command OK' : 'Comando de voz OK'))
-          .catch(e => alert((en ? 'Voice error: ' : 'Error de voz: ') + (e?.message || e)))}>
-          {en ? 'Test voice' : 'Probar voz'}
-        </button>
-        <button onClick={async () => {
-          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-          let mic = 'no';
-          try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); mic = 'yes'; s.getTracks().forEach(t => t.stop()); } catch (e) { mic = 'error: ' + e.message; }
-          alert('MediaRecorder=' + (window.MediaRecorder ? 'yes' : 'no') + '\nWebSpeech=' + (SR ? 'yes' : 'no') + '\nMic=' + mic);
-        }}>
-          {en ? 'Test mic' : 'Probar mic'}
-        </button>
-      </div>
     </>
   );
 }
