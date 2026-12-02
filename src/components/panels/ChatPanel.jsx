@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Send } from 'lucide-react';
 import { t } from '../../i18n/index.js';
 
-export default function ChatPanel({ chat, onSend, aiEnabled, lang, face }) {
+export default function ChatPanel({ chat, onSend, aiEnabled, lang, face, memory, onForget }) {
   const [value, setValue] = useState('');
   const logRef = useRef(null);
   const inputRef = useRef(null);
@@ -36,6 +36,12 @@ export default function ChatPanel({ chat, onSend, aiEnabled, lang, face }) {
         <span className="badge">{aiEnabled ? L('aiOnline') : L('aiLocal')}</span>
       </h3>
       <div className="sub">{aiEnabled ? L('aiOnlineDesc') : L('aiLocalDesc')}</div>
+      {(memory?.name || memory?.lastFact) && (
+        <div className="assistant-memory">
+          <span>{en ? 'Remembers' : 'Recuerda'}: {memory.name || memory.lastFact}</span>
+          <button onClick={onForget} title={en ? 'Forget' : 'Olvidar'}>×</button>
+        </div>
+      )}
       <div className="chatlog" ref={logRef}>
         {chat.map((m, i) => (
           <div key={i} className={'bubble ' + m.role}>{m.text}</div>

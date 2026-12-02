@@ -23,6 +23,8 @@ pub struct AiConfig {
     pub base_url: String,
     pub model: String,
     pub stt_model: String,
+    pub stt_base_url: String,
+    pub stt_api_key: String,
     pub language: String,
 }
 
@@ -33,6 +35,8 @@ impl Default for AiConfig {
             base_url: String::new(),
             model: String::new(),
             stt_model: "whisper-large-v3-turbo".into(),
+            stt_base_url: String::new(),
+            stt_api_key: String::new(),
             language: "es".into(),
         }
     }
@@ -379,6 +383,7 @@ pub fn run() {
             list_ai_models,
             voice::transcribe_audio,
             voice::speak,
+            voice::speak_external,
             calendar::load_calendar_config,
             calendar::save_calendar_credentials,
             calendar::save_calendar_ics_url,

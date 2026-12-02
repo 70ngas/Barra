@@ -6,17 +6,47 @@ use std::process::Command;
 #[tauri::command]
 pub async fn transcribe_audio(audio: String) -> Result<String, String> {
     let cfg = crate::load_ai_config();
-    if cfg.api_key.trim().is_empty() || cfg.base_url.trim().is_empty() {
-        return Err("Falta la clave o la URL base de la API".into());
+    let stt_base = if cfg.stt_base_url.trim().is_empty() {
+        cfg.base_url.clone()
+    } else {
+        cfg.stt_base_url.clone()
+    };
+    let stt_key = if cfg.stt_api_key.trim().is_empty() {
+        cfg.api_key.clone()
+    } else {
+        cfg.stt_api_key.clone()
+    };
+    if stt_key.trim().is_empty() || stt_base.trim().is_empty() {
+        return Err("Falta la clave o la URL base de la API de voz".into());
     }
 
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(audio)
         .map_err(|e| e.to_string())?;
 
+    let base = stt_base.to_lowercase();
+    let default_stt = if base.contains("groq") {
+        "whisper-large-v3-turbo"
+    } else if base.contains("openai.com") {
+        "whisper-1"
+    } else {
+        // Otros proveedores compatibles: el más extendido es Whisper.
+        "whisper-1"
+    };
+    let stt_model = if cfg.stt_model.trim().is_empty() {
+        default_stt.to_string()
+    } else {
+        cfg.stt_model.trim().to_string()
+    };
+    let language = if cfg.language.trim().is_empty() {
+        "es".to_string()
+    } else {
+        cfg.language.trim().to_string()
+    };
+
     let form = Form::new()
-        .text("model", cfg.stt_model)
-        .text("language", cfg.language)
+        .text("model", stt_model.clone())
+        .text("language", language)
         .text("response_format", "json")
         .part(
             "file",
@@ -26,14 +56,11 @@ pub async fn transcribe_audio(audio: String) -> Result<String, String> {
                 .map_err(|e| e.to_string())?,
         );
 
-    let url = format!(
-        "{}/audio/transcriptions",
-        cfg.base_url.trim_end_matches('/')
-    );
+    let url = format!("{}/audio/transcriptions", stt_base.trim_end_matches('/'));
     let client = reqwest::Client::new();
     let response = client
         .post(&url)
-        .header("Authorization", format!("Bearer {}", cfg.api_key))
+        .header("Authorization", format!("Bearer {}", stt_key))
         .multipart(form)
         .send()
         .await
@@ -43,6 +70,15 @@ pub async fn transcribe_audio(audio: String) -> Result<String, String> {
     let text = response.text().await.map_err(|e| e.to_string())?;
     if !status.is_success() {
         let detail: String = text.chars().take(200).collect();
+        if status.as_u16() == 404 {
+            return Err(format!(
+                "El modelo de voz '{}' no existe en {}",
+                stt_model, cfg.base_url
+            ));
+        }
+        if detail.contains("1010") || status.as_u16() == 403 {
+            return Err("La API bloqueó la transcripción (Cloudflare 1010). Prueba con otro proveedor o usa el dictado del navegador.".into());
+        }
         return Err(format!("API {}: {}", status, detail));
     }
 
@@ -134,12 +170,16 @@ fn speakable(text: &str) -> String {
     out
 }
 
-#[tauri::command]
-pub fn speak(text: String) -> Result<(), String> {
-    let spoken = speakable(&text);
+/// Genera un mp3 con edge-tts y devuelve su ruta temporal.
+fn synth_to_mp3(text: &str) -> Result<std::path::PathBuf, String> {
+    let spoken = speakable(text);
     let dir = std::env::temp_dir();
-    let txt = dir.join("barra_voice_text.txt");
-    let mp3 = dir.join("barra_voice.mp3");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let txt = dir.join(format!("barra_voice_{}.txt", stamp));
+    let mp3 = dir.join(format!("barra_voice_{}.mp3", stamp));
     std::fs::write(&txt, spoken.as_bytes()).map_err(|e| e.to_string())?;
 
     let generated = Command::new("python")
@@ -157,18 +197,36 @@ pub fn speak(text: String) -> Result<(), String> {
         ])
         .status()
         .map_err(|e| format!("No se pudo ejecutar edge-tts: {}", e))?;
+    let _ = std::fs::remove_file(&txt);
     if !generated.success() || !mp3.exists() {
         return Err("No se pudo generar la voz".into());
     }
+    Ok(mp3)
+}
 
-    let seconds = ((text.chars().count() / 12) + 3).max(3);
-    let script = format!(
-        "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class MCI {{ [DllImport(\"winmm.dll\", CharSet=CharSet.Unicode)] public static extern int mciSendString(string cmd, System.Text.StringBuilder ret, int len, IntPtr hwnd); }}'; $null=[MCI]::mciSendString('open \"{}\" type mpegvideo alias lbvoice', $null,0,[IntPtr]::Zero); $null=[MCI]::mciSendString('play lbvoice', $null,0,[IntPtr]::Zero); Start-Sleep -Seconds {}; $null=[MCI]::mciSendString('close lbvoice', $null,0,[IntPtr]::Zero)",
-        mp3.display(),
-        seconds
-    );
+/// Sintetiza y devuelve el mp3 en base64 para reproducirlo dentro de la app.
+#[tauri::command]
+pub fn speak(text: String) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let mp3 = synth_to_mp3(&text)?;
+    let bytes = std::fs::read(&mp3).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&mp3);
+    if bytes.is_empty() {
+        return Err("Audio vacío".into());
+    }
+    Ok(STANDARD.encode(bytes))
+}
+
+/// Respaldo: deja que el reproductor predeterminado de Windows abra el mp3.
+#[tauri::command]
+pub fn speak_external(text: String) -> Result<(), String> {
+    let mp3 = synth_to_mp3(&text)?;
     Command::new("powershell")
-        .args(["-NoProfile", "-Command", script.as_str()])
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!("Start-Process -FilePath '{}'", mp3.display()),
+        ])
         .spawn()
         .map_err(|e| e.to_string())?;
     Ok(())
