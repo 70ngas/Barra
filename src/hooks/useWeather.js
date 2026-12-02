@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { load, save } from '../utils/helpers';
+import { load, save } from '../utils/helpers.js';
 
 const DESCRIPTIONS = {
   0: 'Despejado',

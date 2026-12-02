@@ -39,12 +39,14 @@ export default function ChatPanel({ chat, onSend, aiEnabled, lang, face, memory,
       {(memory?.name || memory?.lastFact) && (
         <div className="assistant-memory">
           <span>{en ? 'Remembers' : 'Recuerda'}: {memory.name || memory.lastFact}</span>
-          <button onClick={onForget} title={en ? 'Forget' : 'Olvidar'}>×</button>
+          <button onClick={onForget} title={en ? 'Forget' : 'Olvidar'} aria-label={en ? 'Forget' : 'Olvidar'}>×</button>
         </div>
       )}
       <div className="chatlog" ref={logRef}>
-        {chat.map((m, i) => (
-          <div key={i} className={'bubble ' + m.role}>{m.text}</div>
+        {(Array.isArray(chat) ? chat : []).map((m, i) => (
+          <div key={i} className={'bubble ' + (m?.role || 'bot')}>
+            {typeof m?.text === 'string' ? m.text : ''}
+          </div>
         ))}
       </div>
       <div className="chips">
@@ -54,7 +56,7 @@ export default function ChatPanel({ chat, onSend, aiEnabled, lang, face, memory,
       </div>
       <div className="chatbar">
         <input ref={inputRef} value={value} onChange={e => setValue(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') submit(); }} placeholder={L('placeholderChat')} />
+          onKeyDown={e => { if (e.key === 'Enter') submit(); }} placeholder={L('placeholderChat')} aria-label={L('placeholderChat')} />
         <button onClick={submit}><Send size={13} /> {L('send')}</button>
       </div>
     </>

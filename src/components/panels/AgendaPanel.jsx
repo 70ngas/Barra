@@ -42,7 +42,7 @@ export default function AgendaPanel({ now, upcomingEvents, onAddLocalEvent, onDe
                   </small>
                 </div>
                 {ev.isLocal && (
-                  <button onClick={() => onDeleteLocalEvent(ev.id)} title={en ? 'Delete event' : 'Eliminar evento'}>
+                  <button onClick={() => onDeleteLocalEvent(ev.id)} title={en ? 'Delete event' : 'Eliminar evento'} aria-label={en ? 'Delete event' : 'Eliminar evento'}>
                     <Trash2 size={13} />
                   </button>
                 )}
@@ -56,6 +56,7 @@ export default function AgendaPanel({ now, upcomingEvents, onAddLocalEvent, onDe
         type="text"
         value={title}
         placeholder={en ? 'New event or appointment' : 'Nuevo evento o cita'}
+        aria-label={en ? 'New event or appointment' : 'Nuevo evento o cita'}
         style={{ marginTop: 6, width: '100%' }}
         onChange={e => setTitle(e.target.value)}
         onKeyDown={e => {
@@ -63,7 +64,7 @@ export default function AgendaPanel({ now, upcomingEvents, onAddLocalEvent, onDe
         }}
       />
       <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-        <input type="datetime-local" value={start} onChange={e => setStart(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+        <input type="datetime-local" value={start} onChange={e => setStart(e.target.value)} style={{ flex: 1, minWidth: 0 }} aria-label={en ? 'Start' : 'Inicio'} />
         <button className="btn" onClick={add}>
           {en ? 'Schedule' : 'Agendar'}
         </button>

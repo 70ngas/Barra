@@ -1,6 +1,7 @@
 # Dependencias y build
 node_modules/
 dist/
+.tmp-build/
 src-tauri/target/
 src-tauri/gen/
 
