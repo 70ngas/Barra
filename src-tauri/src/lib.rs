@@ -316,6 +316,8 @@ pub fn run() {
             use tauri::tray::{TrayIconBuilder, TrayIconEvent};
             use tauri::{Emitter, Manager};
 
+            crate::voice::clean_voice_files();
+
             let toggle = MenuItem::new(
                 app.handle(),
                 "Mostrar / ocultar Barra",
