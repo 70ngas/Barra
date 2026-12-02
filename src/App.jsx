@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from '@tauri-apps/api/window';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GripVertical, Mic, Square, Plus, Settings, X } from 'lucide-react';
+import { GripVertical, Mic, Square, Plus, Settings, X, Trash2 } from 'lucide-react';
 
 import { MODULES, DEFAULT_WIDGETS } from './modules.js';
 import { getLanguage, setLanguage, t } from './i18n/index.js';
@@ -12,13 +12,13 @@ import {
   pad, fmtTime, norm, load, save, findApp,
   clockParts, eventInfo,
   speakText, parseTaskTime, stripTaskTime,
-  respond, taskLabel, notifyNow,
+  respond, taskLabel, notifyNow, weatherCityFrom,
   scheduleNotice, clearNotice
 } from './utils/helpers.js';
 import { useSystemStats } from './hooks/useSystemStats.js';
 import { useMedia } from './hooks/useMedia.js';
 import { useCalendar } from './hooks/useCalendar.js';
-import { useWeather } from './hooks/useWeather.js';
+import { useWeather, fetchWeatherFor, describeWeather } from './hooks/useWeather.js';
 import { useGithub } from './hooks/useGithub.js';
 import { useAiLimits } from './hooks/useAiLimits.js';
 import { useProactive } from './hooks/useProactive.js';
@@ -44,8 +44,24 @@ import AssistantFace from './components/AssistantFace.jsx';
 
 const askAi = (args, ms = 20000) => Promise.race([
   invoke('ask_ai', args),
-  new Promise((_, reject) => setTimeout(() => reject(new Error('tiempo de espera agotado')), ms)),
+  new Promise((_, reject) => setTimeout(
+    () => reject(new Error(getLanguage() === 'en' ? 'request timed out' : 'tiempo de espera agotado')),
+    ms
+  )),
 ]);
+
+const VOICE_MAX_MS = 15000;
+const WELCOME = {
+  es: { role: 'bot', text: 'Hola, soy Wen. Puedo resumir tu día, agendar eventos, añadir tareas o controlar tu música.' },
+  en: { role: 'bot', text: "Hi, I'm Wen. I can summarize your day, schedule events, add tasks or control your music." }
+};
+const welcomeFor = lang => WELCOME[lang] || WELCOME.es;
+// Los saludos contextuales no se acumulan entre sesiones.
+const GREETING_RE = /^(Buenos días|Buenas tardes|Buenas noches|Good morning|Good afternoon|Good evening)[\s,]/i;
+const withoutGreetings = list => (list || []).filter(m => !(m.role === 'bot' && (m.greeting || GREETING_RE.test(m.text || ''))));
+const NOTES_ES = 'Ideas sueltas:\n· Probar la barra arriba\n· Añadir un módulo nuevo';
+const NOTES_EN = 'Loose ideas:\n· Try the bar at the top\n· Add a new module';
+const CHAT_MAX = 80;
 
 // ─── App ───────────────────────────────────────────────────────────────────────
 
@@ -83,14 +99,18 @@ export default function App() {
   const [listening, setListening] = useState(false);
 
   // ── Data ──
-  const [chat, setChat]   = useState(() => load('chat', [{ role: 'bot', text: 'Hola. Puedo resumir tu día, agendar eventos, añadir tareas o controlar tu música.' }]));
+  const [chat, setChat]   = useState(() => withoutGreetings(load('chat', [welcomeFor(getLanguage())])));
   const [tasks, setTasks] = useState(() => {
     try {
       if (!localStorage.getItem('tasks_v1')) { localStorage.removeItem('tasks'); localStorage.setItem('tasks_v1', '1'); }
     } catch {}
     return load('tasks', []);
   });
-  const [notes, setNotes] = useState(() => load('notes', 'Ideas sueltas:\n· Probar la barra arriba\n· Añadir un módulo nuevo'));
+  const [notes, setNotes] = useState(() => {
+    const stored = load('notes', '');
+    if (!stored) return getLanguage() === 'en' ? NOTES_EN : NOTES_ES;
+    return stored === NOTES_ES && getLanguage() === 'en' ? NOTES_EN : stored;
+  });
   const [aiConfig, setAiConfig] = useState({ api_key: '', base_url: '', model: '', stt_model: 'whisper-large-v3-turbo', language: 'es' });
   const [aiModels, setAiModels] = useState([]);
   const [aiModelsError, setAiModelsError] = useState('');
@@ -101,14 +121,15 @@ export default function App() {
 
   // ── Custom hooks ──
   const showToast = useCallback(msg => { setToast(msg); setTimeout(() => setToast(''), 2200); }, []);
+  const tr = useCallback((es, en) => (getLanguage() === 'en' ? en : es), []);
   const stats = useSystemStats(1500);
   const { media, controlMedia } = useMedia(showToast, 2000);
-  const { calConfig, setCalConfig, upcomingEvents, nextEvent, addLocalEvent, deleteLocalEvent } = useCalendar(now);
+  const { calConfig, setCalConfig, upcomingEvents, nextEvent, addLocalEvent, deleteLocalEvent } = useCalendar(now, lang);
   const { city: weatherCity, setCity: setWeatherCity, weather } = useWeather();
-  const { user: githubUser, setUser: setGithubUser, events: ghEvents, recent: ghRecent, error: ghError, label: ghLabel } = useGithub();
+  const { user: githubUser, setUser: setGithubUser, events: ghEvents, recent: ghRecent, error: ghError, label: ghLabel } = useGithub(lang);
   const { limits: aiLimits, error: limitsError } = useAiLimits();
-  useProactive({ now, tasks, events: upcomingEvents, aiLimits, enabled: meetingMode });
-  const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets);
+  useProactive({ now, tasks, events: upcomingEvents, aiLimits, enabled: meetingMode, lang });
+  const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets, lang);
   const { memory, setName, remember, greeting } = useAssistantMemory(lang);
 
   // Ánimo del compañero: reacciona a lo que está pasando
@@ -169,10 +190,31 @@ export default function App() {
   useEffect(() => {
     setLanguage(lang);
     save('edge', edge); save('theme', theme); save('size', size);
-    save('widgets', widgets); save('chat', chat); save('tasks', tasks); save('notes', notes);
+    save('widgets', widgets); save('chat', chat.filter(m => !m.greeting)); save('tasks', tasks); save('notes', notes);
     save('alwaysOnTop', alwaysOnTop); save('autoHide', autoHide); save('monitorIndex', monitorIndex);
     save('meetingMode', meetingMode); save('systemAlerts', systemAlerts); save('pomodoro', pomo);
   }, [edge, theme, size, lang, widgets, chat, tasks, notes, alwaysOnTop, autoHide, meetingMode, systemAlerts, pomo, monitorIndex]);
+
+  // El saludo inicial del chat sigue al idioma aunque estuviera ya guardado.
+  useEffect(() => {
+    setChat(c => {
+      if (!c.length) return [welcomeFor(lang)];
+      const known = Object.values(WELCOME).some(w => w.text === c[0].text);
+      const want = welcomeFor(lang);
+      return known && c[0].text !== want.text ? [want, ...c.slice(1)] : c;
+    });
+  }, [lang]);
+
+  // El texto de ejemplo de Notas sigue al idioma mientras no se edite.
+  useEffect(() => {
+    if (lang === 'en' && notes === NOTES_ES) setNotes(NOTES_EN);
+    else if (lang !== 'en' && notes === NOTES_EN) setNotes(NOTES_ES);
+  }, [lang, notes]);
+
+  // El historial no crece sin límite: se conservan los últimos mensajes.
+  useEffect(() => {
+    if (chat.length > CHAT_MAX) setChat(c => c.slice(-CHAT_MAX));
+  }, [chat.length]);
 
   // ── Task notifications ──
   useEffect(() => {
@@ -183,9 +225,9 @@ export default function App() {
         clearNotice(key);
         return;
       }
-      scheduleNotice(key, t.due, 'Tarea en 1 hora', t.t);
+      scheduleNotice(key, t.due, tr('Tarea en 1 hora', 'Task in 1 hour'), t.t);
     });
-  }, [tasks]);
+  }, [tasks, tr]);
 
   // ── Pomodoro ──
   const pomoStart = () => setPomo(p => ({ ...p, running: true, endsAt: Date.now() + p.remaining * 1000 }));
@@ -202,10 +244,12 @@ export default function App() {
     if (left <= 0) {
       setPomo(p => ({ ...p, running: false, endsAt: null, remaining: p.mode === 'focus' ? 5 * 60 : 25 * 60 }));
       notifyNow(
-        pomo.mode === 'focus' ? 'Descanso' : 'Fin del descanso',
-        pomo.mode === 'focus' ? '25 minutos de enfoque completados. Descansa 5 minutos.' : 'Descanso terminado. A por otro Pomodoro.'
+        pomo.mode === 'focus' ? tr('Descanso', 'Break') : tr('Fin del descanso', 'Break over'),
+        pomo.mode === 'focus'
+          ? tr('25 minutos de enfoque completados. Descansa 5 minutos.', '25 minutes of focus completed. Take a 5 minute break.')
+          : tr('Descanso terminado. A por otro Pomodoro.', 'Break finished. On to the next Pomodoro.')
       );
-      showToast(pomo.mode === 'focus' ? '¡Descanso de 5 minutos!' : 'Descanso terminado');
+      showToast(pomo.mode === 'focus' ? tr('¡Descanso de 5 minutos!', '5 minute break!') : tr('Descanso terminado', 'Break finished'));
     } else if (left !== pomo.remaining) {
       setPomo(p => ({ ...p, remaining: left }));
     }
@@ -220,8 +264,8 @@ export default function App() {
     if (meetingKeyRef.current === key) return;
     meetingKeyRef.current = key;
     controlMedia('play_pause');
-    notifyNow('Modo Reunión', 'Música pausada: ' + nextEvent.title + ' empieza en 5 minutos');
-    showToast('Modo Reunión: música pausada');
+    notifyNow(tr('Modo Reunión', 'Meeting mode'), tr('Música pausada: ', 'Music paused: ') + nextEvent.title + tr(' empieza en 5 minutos', ' starts in 5 minutes'));
+    showToast(tr('Modo Reunión: música pausada', 'Meeting mode: music paused'));
   }, [meetingMode, nextEvent, media, now, controlMedia, showToast]);
 
   // ── Detectar app a pantalla completa ──
@@ -261,8 +305,8 @@ export default function App() {
     if (hotCountRef.current >= 3 && !alertedRef.current) {
       alertedRef.current = true;
       setSystemHot(true);
-      notifyNow('Sistema al límite', 'CPU ' + Math.round(cpu) + '% · GPU ' + Math.round(gpu) + '% sostenidos');
-      showToast('Sistema al límite: CPU/GPU > 90%');
+      notifyNow(tr('Sistema al límite', 'System at limit'), 'CPU ' + Math.round(cpu) + '% · GPU ' + Math.round(gpu) + '% ' + tr('sostenidos', 'sustained'));
+      showToast(tr('Sistema al límite: CPU/GPU > 90%', 'System at limit: CPU/GPU > 90%'));
     } else if (!hot && hotCountRef.current === 0 && alertedRef.current) {
       alertedRef.current = false;
       setSystemHot(false);
@@ -296,16 +340,16 @@ export default function App() {
         const w = winRef.current;
         const { width, x, y: monitorY, bottom } = await getWindowDims();
         if (cancelled) return;
-        const height = panel ? 540 : (picker || settings) ? 680 : 96;
+        const height = panel ? 540 : (picker || settings) ? 680 : hoverTip ? 150 : 96;
         const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
         await w.setSize(new LogicalSize(width, height));
         await w.setPosition(new LogicalPosition(x, y));
       } catch (e) {
-        if (panel || picker || settings) showToast('No se pudo abrir: ' + (e?.message || e));
+        if (panel || picker || settings) showToast(tr('No se pudo abrir: ', 'Could not open: ') + (e?.message || e));
       }
     })();
     return () => { cancelled = true; };
-  }, [panel, picker, settings, edge, monitorIndex]);
+  }, [panel, picker, settings, hoverTip, edge, monitorIndex]);
 
   // ── Always on top: solo la alerta de sistema lo fuerza ──
   const effectiveAlwaysOnTop = systemHot ? true : alwaysOnTop;
@@ -393,7 +437,7 @@ export default function App() {
     if (panel !== 'asistente' || greetedRef.current) return;
     greetedRef.current = true;
     const text = greeting(nextEvent, tasks);
-    setChat(prev => [...prev, { role: 'bot', text }]);
+    setChat(prev => [...withoutGreetings(prev), { role: 'bot', text, greeting: true }]);
   }, [panel, greeting, nextEvent, tasks]);
 
   // ── Close panel on outside click (nunca mientras hay un modal abierto) ──
@@ -423,19 +467,19 @@ export default function App() {
   // ── Save config ──
   const saveCal = async () => {
     if (!calConfig.ics_url.trim()) {
-      showToast('La URL iCal está vacía; no se ha sobrescrito nada');
+      showToast(tr('La URL iCal está vacía; no se ha sobrescrito nada', 'The iCal URL is empty; nothing was overwritten'));
       return;
     }
     try {
       await invoke('save_calendar_ics_url', { url: calConfig.ics_url.trim() });
-      showToast('URL iCal guardada');
-    } catch (e) { showToast('Error: ' + (e?.message || e)); }
+      showToast(tr('URL iCal guardada', 'iCal URL saved'));
+    } catch (e) { showToast(tr('Error: ', 'Error: ') + (e?.message || e)); }
   };
   const loadAiModels = async () => {
     try {
       const models = await invoke('list_ai_models');
       setAiModels(models || []);
-      setAiModelsError(models?.length ? '' : 'La API devolvió 0 modelos');
+      setAiModelsError(models?.length ? '' : tr('La API devolvió 0 modelos', 'The API returned 0 models'));
       const voice = (models || []).find(m => /whisper|transcribe|speech|audio/i.test(m));
       const base = (aiConfig.base_url || '').toLowerCase();
       const fallback = base.includes('groq') ? 'whisper-large-v3-turbo' : 'whisper-1';
@@ -451,18 +495,26 @@ export default function App() {
   const saveAi = async () => {
     try {
       await invoke('save_ai_config', { config: aiConfig });
-      showToast('Configuración de IA guardada');
+      showToast(tr('Configuración de IA guardada', 'AI settings saved'));
       await loadAiModels();
-    } catch (e) { showToast('No se pudo guardar: ' + (e?.message || e)); }
+    } catch (e) { showToast(tr('No se pudo guardar: ', 'Could not save: ') + (e?.message || e)); }
   };
 
   // ── Chat ──
   const buildContext = useCallback(() => {
-    const c = clockParts(new Date()), e = eventInfo(new Date(), nextEvent);
-    const pend = tasks.filter(t => !t.done).map(taskLabel);
-    const evs = upcomingEvents.slice(0, 5).map(ev => `${ev.title} (${new Date(ev.start).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })})`).join(', ');
-    return `Hora local: ${c.time} (${c.date}). Fecha ISO: ${new Date().toISOString()}.\nPróximo evento: ${e.label} a las ${e.hour} (${e.wait}).\nEventos próximos: ${evs || 'ninguno'}.\nTareas pendientes: ${pend.length ? pend.join(', ') : 'ninguna'}.\nNotas: ${notes.split('\n').filter(Boolean).join(' | ') || 'sin notas'}.\nClima: ${weather ? `${weather.temp}° ${weather.desc} en ${weather.city}` : 'sin datos'}.\nNota: si te piden agendar algo y estás en chat general, no digas que lo agendaste tú solo.`;
-  }, [tasks, notes, nextEvent, upcomingEvents, weather]);
+    const en = lang === 'en';
+    const c = clockParts(new Date(), lang), e = eventInfo(new Date(), nextEvent, lang);
+    const pend = tasks.filter(t => !t.done).map(x => taskLabel(x, lang));
+    const locale = en ? 'en-GB' : 'es-ES';
+    const evs = upcomingEvents.slice(0, 5).map(ev => `${ev.title} (${new Date(ev.start).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })})`).join(', ');
+    const w = weather && !weather.error && weather.code != null
+      ? { ...weather, desc: describeWeather(weather.code, lang) }
+      : weather;
+    if (en) {
+      return `Local time: ${c.time} (${c.date}). ISO date: ${new Date().toISOString()}.\nNext event: ${e.label} at ${e.hour} (${e.wait}).\nUpcoming events: ${evs || 'none'}.\nPending tasks: ${pend.length ? pend.join(', ') : 'none'}.\nNotes: ${notes.split('\n').filter(Boolean).join(' | ') || 'no notes'}.\nWeather: ${w && !w.error ? `${w.temp}° ${w.desc} in ${w.city}` : 'no data'}.\nNote: if the user asks to schedule something in the general chat, do not claim you scheduled it yourself.`;
+    }
+    return `Hora local: ${c.time} (${c.date}). Fecha ISO: ${new Date().toISOString()}.\nPróximo evento: ${e.label} a las ${e.hour} (${e.wait}).\nEventos próximos: ${evs || 'ninguno'}.\nTareas pendientes: ${pend.length ? pend.join(', ') : 'ninguna'}.\nNotas: ${notes.split('\n').filter(Boolean).join(' | ') || 'sin notas'}.\nClima: ${w && !w.error ? `${w.temp}° ${w.desc} en ${w.city}` : 'sin datos'}.\nNota: si te piden agendar algo y estás en chat general, no digas que lo agendaste tú solo.`;
+  }, [tasks, notes, nextEvent, upcomingEvents, weather, lang]);
 
   const handleBarCommand = useCallback(text => {
     const s = norm(text.toLowerCase().trim());
@@ -472,47 +524,47 @@ export default function App() {
       return lang === 'en' ? `Nice to meet you, ${who}. I will remember it.` : `Encantado, ${who}. Lo recordaré.`;
     }
     if (/\b(barra|dock)\b/.test(s)) {
-      if (s.includes('arriba') || s.includes('top')) { setEdge('top'); return 'Barra arriba.'; }
-      if (s.includes('abajo') || s.includes('bottom')) { setEdge('bottom'); return 'Barra abajo.'; }
-      if (s.includes('grande') || s.includes('agrand')) { setSize('l'); return 'Barra grande.'; }
-      if (s.includes('peque') || s.includes('reducir')) { setSize('s'); return 'Barra pequeña.'; }
-      if (s.includes('mediano')) { setSize('m'); return 'Barra mediana.'; }
+      if (s.includes('arriba') || s.includes('top')) { setEdge('top'); return tr('Barra arriba.', 'Bar on top.'); }
+      if (s.includes('abajo') || s.includes('bottom')) { setEdge('bottom'); return tr('Barra abajo.', 'Bar at the bottom.'); }
+      if (s.includes('grande') || s.includes('agrand') || s.includes('bigger') || s.includes('large')) { setSize('l'); return tr('Barra grande.', 'Large bar.'); }
+      if (s.includes('peque') || s.includes('reducir') || s.includes('small')) { setSize('s'); return tr('Barra pequeña.', 'Small bar.'); }
+      if (s.includes('mediano') || s.includes('medium')) { setSize('m'); return tr('Barra mediana.', 'Medium bar.'); }
     }
-    if (s.includes('tema') || s.includes('modo')) {
-      if (s.includes('claro')) { setTheme('light'); return 'Tema claro.'; }
-      if (s.includes('oscuro')) { setTheme('dark'); return 'Tema oscuro.'; }
+    if (s.includes('tema') || s.includes('modo') || s.includes('theme')) {
+      if (s.includes('claro') || s.includes('light')) { setTheme('light'); return tr('Tema claro.', 'Light theme.'); }
+      if (s.includes('oscuro') || s.includes('dark')) { setTheme('dark'); return tr('Tema oscuro.', 'Dark theme.'); }
     }
-    if (s.includes('modulo')) {
-      const mod = Object.entries(MODULES).find(([, m]) => s.includes(norm(m.label.toLowerCase())));
-      if (mod && /(ocultar|quitar|sacar|esconder)/.test(s)) { setWidgets(ws => ws.filter(x => x !== mod[0])); return 'Módulo ' + mod[1].label + ' quitado.'; }
-      if (mod && /(añadir|agregar|poner|mostrar)/.test(s)) { setWidgets(ws => ws.includes(mod[0]) ? ws : [...ws, mod[0]]); return 'Módulo ' + mod[1].label + ' añadido.'; }
+    if (s.includes('modulo') || s.includes('module')) {
+      const mod = Object.entries(MODULES).find(([, m]) => s.includes(norm(m.label.toLowerCase())) || s.includes(norm(m.en.toLowerCase())));
+      if (mod && /(ocultar|quitar|sacar|esconder|hide|remove)/.test(s)) { setWidgets(ws => ws.filter(x => x !== mod[0])); return tr('Módulo ' + mod[1].label + ' quitado.', 'Module ' + mod[1].en + ' removed.'); }
+      if (mod && /(añadir|agregar|poner|mostrar|add|show)/.test(s)) { setWidgets(ws => ws.includes(mod[0]) ? ws : [...ws, mod[0]]); return tr('Módulo ' + mod[1].label + ' añadido.', 'Module ' + mod[1].en + ' added.'); }
     }
-    if (/(pausa|pausar|reproducir|reanudar|play|pause).*(musica|cancion|audio)?|^(pausa|play|pause)$/.test(s)) { controlMedia('play_pause'); return 'Reproducción alternada.'; }
-    if (/(siguiente|proxima|pasa).*(cancion|pista|musica)|^(siguiente|next)$/.test(s)) { controlMedia('next'); return 'Saltando a la siguiente pista.'; }
-    if (/(anterior|previa).*(cancion|pista|musica)|^(anterior|prev)$/.test(s)) { controlMedia('prev'); return 'Volviendo a la pista anterior.'; }
-    if (s.includes('cerrar') && s.includes('tarjeta')) { setPanel(null); return 'Tarjeta cerrada.'; }
+    if (/(pausa|pausar|reproducir|reanudar|play|pause).*(musica|cancion|audio)?|^(pausa|play|pause)$/.test(s)) { controlMedia('play_pause'); return tr('Reproducción alternada.', 'Playback toggled.'); }
+    if (/(siguiente|proxima|pasa).*(cancion|pista|musica)|^(siguiente|next)$/.test(s)) { controlMedia('next'); return tr('Saltando a la siguiente pista.', 'Skipping to the next track.'); }
+    if (/(anterior|previa).*(cancion|pista|musica)|^(anterior|prev)$/.test(s)) { controlMedia('prev'); return tr('Volviendo a la pista anterior.', 'Going back to the previous track.'); }
+    if (s.includes('cerrar') && s.includes('tarjeta')) { setPanel(null); return tr('Tarjeta cerrada.', 'Card closed.'); }
     if (/(pomodoro|enfoque|temporizador|timer)/.test(s)) {
       const minutes = s.match(/(\d{1,3})\s*(min|minutos|minutes)/);
       if (minutes) {
         setPomo({ mode: 'break', remaining: Math.max(1, Math.min(180, +minutes[1])) * 60, running: true, endsAt: Date.now() + Math.max(1, Math.min(180, +minutes[1])) * 60000 });
-        return `Temporizador de ${minutes[1]} minutos iniciado.`;
+        return tr(`Temporizador de ${minutes[1]} minutos iniciado.`, `Timer started for ${minutes[1]} minutes.`);
       }
-      if (/(iniciar|empezar|start|arrancar)/.test(s)) { pomoStart(); return 'Pomodoro iniciado.'; }
-      if (/(pausar|parar|pause)/.test(s)) { pomoPause(); return 'Pomodoro pausado.'; }
-      if (/(reiniciar|reset)/.test(s)) { pomoReset(); return 'Pomodoro reiniciado.'; }
+      if (/(iniciar|empezar|start|arrancar)/.test(s)) { pomoStart(); return tr('Pomodoro iniciado.', 'Pomodoro started.'); }
+      if (/(pausar|parar|pause)/.test(s)) { pomoPause(); return tr('Pomodoro pausado.', 'Pomodoro paused.'); }
+      if (/(reiniciar|reset)/.test(s)) { pomoReset(); return tr('Pomodoro reiniciado.', 'Pomodoro reset.'); }
     }
-    if (/(ocultar|esconder).*(barra|dock)|hide.*bar/.test(s)) { getCurrentWindow().hide().catch(() => {}); return 'Barra oculta.'; }
-    if (/(mostrar|enseñar).*(barra|dock)|show.*bar/.test(s)) { getCurrentWindow().show().catch(() => {}); return 'Barra visible.'; }
-    if (s.includes('perfil')) {
+    if (/(ocultar|esconder).*(barra|dock)|hide.*bar/.test(s)) { getCurrentWindow().hide().catch(() => {}); return tr('Barra oculta.', 'Bar hidden.'); }
+    if (/(mostrar|enseñar).*(barra|dock)|show.*bar/.test(s)) { getCurrentWindow().show().catch(() => {}); return tr('Barra visible.', 'Bar shown.'); }
+    if (s.includes('perfil') || s.includes('profile')) {
       const p = profiles.find(x => s.includes(norm(x.label.toLowerCase())));
-      if (p) { applyProfile(p.id); return `Perfil ${p.label} aplicado.`; }
+      if (p) { applyProfile(p.id); return tr(`Perfil ${p.label} aplicado.`, `Profile ${p.label} applied.`); }
     }
     return null;
-  }, [controlMedia, profiles, applyProfile, setName, lang]);
+  }, [controlMedia, profiles, applyProfile, setName, lang, tr]);
 
   const handleAddLocalEvent = useCallback((title, startIso) => {
     const added = addLocalEvent(title, startIso);
-    showToast(added ? 'Evento agendado: ' + title : 'Ese evento ya está en tu calendario');
+    showToast(added ? tr('Evento agendado: ', 'Event scheduled: ') + title : tr('Ese evento ya está en tu calendario', 'That event is already in your calendar'));
     return added;
   }, [addLocalEvent, showToast]);
 
@@ -521,13 +573,13 @@ export default function App() {
     const finish = async answer => {
       setChat(c => { const copy = [...c]; const i = copy.findIndex(m => m.typing); if (i >= 0) copy.splice(i, 1); return [...copy, { role: 'bot', text: answer }]; });
       if (speak) {
-        showToast('Hablando…');
+        showToast(tr('Hablando…', 'Speaking…'));
         const result = await speakText(answer);
-        if (result === 'failed') showToast('No pude hablar');
+        if (result === 'failed') showToast(tr('No pude hablar', 'Could not speak'));
       }
       return answer;
     };
-    setChat(c => [...c, { role: 'user', text: t }, { role: 'bot', text: 'Pensando…', typing: true }]);
+    setChat(c => [...c, { role: 'user', text: t }, { role: 'bot', text: tr('Pensando…', 'Thinking…'), typing: true }]);
     await new Promise(r => setTimeout(r, 120));
     try {
       const barAnswer = handleBarCommand(t);
@@ -541,16 +593,16 @@ export default function App() {
         let found = findApp(name, appsList);
         if (!found && aiConfig.api_key.trim()) {
           try {
-            const raw = await askAi({ prompt: t, context: 'Apps disponibles: ' + appsList.map(a => a.name).slice(0, 250).join(', '), mode: 'app' });
+            const raw = await askAi({ prompt: t, context: 'Apps disponibles: ' + appsList.map(a => a.name).slice(0, 250).join(', '), mode: 'app', lang });
             const m = raw.match(/\{[\s\S]*\}/); const data = m ? JSON.parse(m[0]) : null;
             if (data?.name) found = findApp(data.name, appsList);
           } catch {}
         }
         let answer;
         if (found) {
-          try { await invoke('open_app', { path: found.path }); answer = 'Abriendo ' + found.name; }
-          catch { answer = 'No pude abrir ' + found.name; }
-        } else answer = 'No encontré «' + name + '» en el Menú Inicio.';
+          try { await invoke('open_app', { path: found.path }); answer = tr('Abriendo ', 'Opening ') + found.name; }
+          catch { answer = tr('No pude abrir ', 'Could not open ') + found.name; }
+        } else answer = tr('No encontré «' + name + '» en el Menú Inicio.', 'I could not find “' + name + '” in the Start menu.');
         return await finish(answer);
       }
 
@@ -562,7 +614,7 @@ export default function App() {
         let evTitle = '', evStart = null;
         if (aiConfig.api_key.trim()) {
           try {
-            const raw = await askAi({ prompt: t, context: buildContext(), mode: 'event' });
+            const raw = await askAi({ prompt: t, context: buildContext(), mode: 'event', lang });
             const m = raw.match(/\{[\s\S]*\}/);
             const data = m ? JSON.parse(m[0]) : null;
             if (data?.title && data?.start) { const d = new Date(data.start); if (!isNaN(d)) { evTitle = data.title.trim(); evStart = d.toISOString(); } }
@@ -572,7 +624,7 @@ export default function App() {
           const parsedDue = parseTaskTime(t);
           if (parsedDue) {
             evStart = parsedDue;
-            evTitle = stripTaskTime(t.replace(/^(?:agendar|agenda|agéndame|agendame|crear evento|añadir evento|programar|ponme)\s*(?:una\s+|un\s+)?(?:cita|reunión|reunion|evento)?\s*(?:de|con|para|:)?\s*/i, '')) || 'Evento agendado';
+            evTitle = stripTaskTime(t.replace(/^(?:agendar|agenda|agéndame|agendame|crear evento|añadir evento|programar|ponme|schedule|create event|add event)\s*(?:una\s+|un\s+)?(?:cita|reunión|reunion|evento|meeting|appointment|event)?\s*(?:de|con|para|:)?\s*/i, '')) || tr('Evento agendado', 'Scheduled event');
           }
         }
         let answer;
@@ -584,44 +636,87 @@ export default function App() {
               && Math.abs(d.getTime() - new Date(evStart).getTime()) < 15 * 60 * 1000;
           });
           if (duplicate) {
-            answer = `«${evTitle}» ya está en tu calendario a las ${new Date(evStart).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}. No lo he duplicado.`;
+            answer = tr(
+              `«${evTitle}» ya está en tu calendario a las ${new Date(evStart).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}. No lo he duplicado.`,
+              `“${evTitle}” is already in your calendar at ${new Date(evStart).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. I did not duplicate it.`
+            );
           } else {
             const added = handleAddLocalEvent(evTitle, evStart);
             answer = added
-              ? `He agendado «${evTitle}» para el ${new Date(evStart).toLocaleString('es-ES', { dateStyle: 'full', timeStyle: 'short' })}. Ya aparece en tu módulo Eventos y te avisaré 1 h antes.`
-              : `«${evTitle}» ya está en tu calendario. No lo he duplicado.`;
+              ? tr(
+                  `He agendado «${evTitle}» para el ${new Date(evStart).toLocaleString('es-ES', { dateStyle: 'full', timeStyle: 'short' })}. Ya aparece en tu módulo Eventos y te avisaré 1 h antes.`,
+                  `I scheduled “${evTitle}” for ${new Date(evStart).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}. It is now in your Events module and I will remind you 1 h before.`
+                )
+              : tr(`«${evTitle}» ya está en tu calendario. No lo he duplicado.`, `“${evTitle}” is already in your calendar. I did not duplicate it.`);
           }
         } else {
-          answer = 'Para agendarlo necesito el día y la hora. Prueba por ejemplo: «Agendar dentista mañana a las 10:30».';
+          answer = tr(
+            'Para agendarlo necesito el día y la hora. Prueba por ejemplo: «Agendar dentista mañana a las 10:30».',
+            'I need the day and time to schedule it. Try for example: “Schedule dentist tomorrow at 10:30”.'
+          );
         }
         return await finish(answer);
       }
 
-      const local = respond(t, tasks, notes, new Date(), nextEvent, weather, lang);
+      const askedCity = weatherCityFrom(t);
+      let cityWeather = null;
+      if (askedCity) {
+        try { cityWeather = await fetchWeatherFor(askedCity); } catch {}
+      }
+
+      const sourceWeather = cityWeather || weather;
+      const localizedWeather = sourceWeather && !sourceWeather.error && sourceWeather.code != null
+        ? { ...sourceWeather, desc: describeWeather(sourceWeather.code, lang) }
+        : sourceWeather;
+      const local = respond(t, tasks, notes, new Date(), nextEvent, localizedWeather, lang);
+      if (askedCity && !cityWeather) {
+        local.text = tr('No encontré «' + askedCity + '» en el servicio meteorológico.', 'I could not find “' + askedCity + '” in the weather service.');
+      }
       let answer = local.text;
       let taskTitle = local.task, taskDue = local.due;
       if (taskTitle && aiConfig.api_key.trim()) {
         try {
-          const raw = await askAi({ prompt: t, context: buildContext(), mode: 'task' });
+          const raw = await askAi({ prompt: t, context: buildContext(), mode: 'task', lang });
           const match = raw.match(/\{[\s\S]*\}/); const data = match ? JSON.parse(match[0]) : null;
           if (data?.title) taskTitle = data.title;
           if (data?.due) { const d = new Date(data.due); taskDue = isNaN(d) ? null : d.toISOString(); } else taskDue = null;
         } catch {}
-        answer = taskDue ? `Añadida: «${taskTitle}» para el ${new Date(taskDue).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}. Te avisaré 1 h antes.` : `Añadida: «${taskTitle}». Sin hora, no hay aviso.`;
+        answer = taskDue
+          ? tr(
+              `Añadida: «${taskTitle}» para el ${new Date(taskDue).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}. Te avisaré 1 h antes.`,
+              `Added: “${taskTitle}” for ${new Date(taskDue).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. I will remind you 1 h before.`
+            )
+          : tr(`Añadida: «${taskTitle}». Sin hora, no hay aviso.`, `Added: “${taskTitle}”. No time, so no reminder.`);
       } else if (!local.task && !local.note && aiConfig.api_key.trim()) {
-        try { answer = await askAi({ prompt: t, context: buildContext(), mode: 'chat' }); }
-        catch (e) { answer = 'No pude conectar con la API: ' + (e?.message || e) + '\n\nModo local: ' + local.text; }
+        try {
+          const en = lang === 'en';
+          const wt = cityWeather
+            ? { ...cityWeather, desc: cityWeather.code != null ? describeWeather(cityWeather.code, lang) : cityWeather.desc }
+            : null;
+          const extra = wt
+            ? (en
+                ? `\nLive weather just looked up in ${wt.city}: ${wt.temp}° ${wt.desc.toLowerCase()}, low ${wt.min}°, high ${wt.max}°, humidity ${wt.humidity}%, wind ${wt.wind} km/h. This is the valid data for this question; ignore the configured city's weather and do not say you lack access to weather.`
+                : `\nClima real consultado ahora en ${wt.city}: ${wt.temp}° ${wt.desc.toLowerCase()}, mínima ${wt.min}°, máxima ${wt.max}°, humedad ${wt.humidity}%, viento ${wt.wind} km/h. Ese es el dato válido para esta pregunta; ignora el clima de la ciudad configurada y no digas que no tienes acceso al clima.`)
+            : askedCity
+              ? (en
+                  ? `\nI could not locate “${askedCity}” in the weather service. Say so, without claiming you lack weather access, and do not make up figures.`
+                  : `\nNo he podido localizar «${askedCity}» en el servicio meteorológico. Dilo así, sin decir que no tienes acceso al clima, y no inventes cifras.`)
+              : '';
+          answer = await askAi({ prompt: t, context: buildContext() + extra, mode: 'chat', lang });
+        }
+        catch (e) { answer = tr('No pude conectar con la API: ', 'Could not reach the API: ') + (e?.message || e) + tr('\n\nModo local: ', '\n\nLocal mode: ') + local.text; }
       }
       const finalAnswer = await finish(answer);
       if (taskTitle) setTasks(ts => [...ts, { t: taskTitle, done: false, due: taskDue || null }]);
       if (local.note) setNotes(n => (n.trim() ? n + '\n' : '') + local.note);
       return finalAnswer;
     } catch (e) {
-      return await finish('Se me cruzaron los cables: ' + (e?.message || e));
+      return await finish(tr('Se me cruzaron los cables: ', 'Something went wrong: ') + (e?.message || e));
     }
-  }, [handleBarCommand, buildContext, appsList, aiConfig, tasks, notes, nextEvent, upcomingEvents, handleAddLocalEvent, weather]);
+  }, [handleBarCommand, buildContext, appsList, aiConfig, tasks, notes, nextEvent, upcomingEvents, handleAddLocalEvent, weather, tr]);
   const sendChatRef = useRef(sendChat);
   useEffect(() => { sendChatRef.current = sendChat; }, [sendChat]);
+  const clearChat = useCallback(() => { setChat([welcomeFor(getLanguage())]); showToast(tr('Conversación borrada', 'Conversation cleared')); }, [showToast]);
 
   // ── Voz: dictado con proveedor configurable; Web Speech como respaldo ──
   const handleTranscript = text => {
@@ -632,23 +727,23 @@ export default function App() {
 
   const startWebSpeech = () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { showToast('Dictado no disponible'); return; }
+    if (!SR) { showToast(tr('Dictado no disponible', 'Dictation not available')); return; }
     const sr = new SR();
     sr.lang = lang === 'en' ? 'en-US' : 'es-ES';
     sr.interimResults = false;
     sr.continuous = false;
     sr.onresult = ev => { setListening(false); handleTranscript(ev.results[0][0].transcript); };
-    sr.onerror = ev => { setListening(false); showToast('No se pudo dictar: ' + (ev.error || 'desconocido')); };
+    sr.onerror = ev => { setListening(false); showToast(tr('No se pudo dictar: ', 'Could not dictate: ') + (ev.error || tr('desconocido', 'unknown'))); };
     sr.onend = () => setListening(false);
     srRef.current = sr;
     sr.start();
-    showToast('Dictando con el navegador…');
+    showToast(tr('Dictando con el navegador…', 'Dictating with the browser…'));
   };
 
   const toggleVoice = async () => {
     if (listening) { srRef.current?.stop(); recorderRef.current?.stop(); return; }
     setListening(true);
-    showToast('Escuchando… (clic para terminar)');
+    showToast(tr('Escuchando… (clic para terminar)', 'Listening… (click to stop)'));
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const rec = new MediaRecorder(stream);
@@ -666,13 +761,13 @@ export default function App() {
           if (text?.trim()) handleTranscript(text);
           else startWebSpeech();
         } catch {
-          showToast('Proveedor de voz no disponible, uso el navegador');
+          showToast(tr('Proveedor de voz no disponible, uso el navegador', 'Voice provider unavailable, using the browser'));
           startWebSpeech();
         }
       };
       recorderRef.current = rec;
       rec.start();
-      setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 8000);
+      setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, VOICE_MAX_MS);
     } catch {
       startWebSpeech();
     }
@@ -719,8 +814,8 @@ export default function App() {
       try {
         await invoke('set_autostart', { enabled: next });
         setAutostart(next);
-        showToast(next ? 'Barra se iniciará con Windows' : 'Barra ya no se iniciará con Windows');
-      } catch (e) { showToast('No se pudo cambiar el arranque: ' + (e?.message || e)); }
+        showToast(next ? tr('Barra se iniciará con Windows', 'Barra will start with Windows') : tr('Barra ya no se iniciará con Windows', 'Barra will no longer start with Windows'));
+      } catch (e) { showToast(tr('No se pudo cambiar el arranque: ', 'Could not change startup: ') + (e?.message || e)); }
     },
     aiModels, aiModelsError, onLoadModels: loadAiModels
   };
@@ -738,9 +833,17 @@ export default function App() {
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               className="panel"
             >
-              <button className="panel-close" onClick={() => setPanel(null)} title={t(lang, 'closePanel')} aria-label={t(lang, 'closePanel')}>
-                <X size={14} />
-              </button>
+              <div className="panel-tools">
+                {panel === 'asistente' && (
+                  <button className="panel-close" onClick={clearChat} disabled={chat.length <= 1}
+                    title={t(lang, 'clearChat')} aria-label={t(lang, 'clearChat')}>
+                    <Trash2 size={14} />
+                  </button>
+                )}
+                <button className="panel-close" onClick={() => setPanel(null)} title={t(lang, 'closePanel')} aria-label={t(lang, 'closePanel')}>
+                  <X size={14} />
+                </button>
+              </div>
               {renderPanel()}
             </motion.div>
           )}
@@ -753,13 +856,13 @@ export default function App() {
         )}
 
         <div className="dock" onMouseDown={startDrag}>
-          <span className="grip" data-tauri-drag-region onMouseDown={startDrag} title="Arrastrar barra">
+          <span className="grip" data-tauri-drag-region onMouseDown={startDrag} title={tr('Arrastrar barra', 'Drag bar')}>
             <GripVertical size={16} />
           </span>
           <button className={'tile icon ' + (listening ? 'listening' : '')} onClick={toggleVoice}
             data-tauri-drag-region="false"
             onMouseDown={e => e.stopPropagation()}
-            title={listening ? 'Escuchando… clic o Alt+M para terminar' : 'Asistente de voz (Alt+M)'}>
+            title={listening ? tr('Escuchando… clic o Alt+M para terminar', 'Listening… click or Alt+M to stop') : tr('Asistente de voz (Alt+M)', 'Voice assistant (Alt+M)')}>
             {listening ? <Square size={14} fill="currentColor" /> : <Mic size={17} />}
           </button>
           <div className="sep" data-tauri-drag-region />
@@ -793,21 +896,23 @@ export default function App() {
                       {id === 'sistema'
                         ? `CPU ${pad(Math.round(stats.cpu))}% · RAM ${pad(Math.round(stats.ram))}% · GPU ${pad(Math.round(stats.gpus?.[0]?.usage || 0))}%`
                         : id === 'musica'
-                        ? (media ? `${media.is_playing ? '▶ ' : '❚❚ '}${media.artist || media.app_name}` : 'Sin reproducción')
+                        ? (media ? `${media.is_playing ? '▶ ' : '❚❚ '}${media.artist || media.app_name}` : tr('Sin reproducción', 'Nothing playing'))
                         : id === 'tareas'
-                        ? `${tasks.filter(t => !t.done).length} ${tasks.filter(t => !t.done).length === 1 ? 'pendiente' : 'pendientes'}`
+                        ? `${tasks.filter(t => !t.done).length} ${tasks.filter(t => !t.done).length === 1 ? tr('pendiente', 'pending') : tr('pendientes', 'pending')}`
                         : id === 'agenda'
-                        ? eventInfo(now, nextEvent).wait
+                        ? eventInfo(now, nextEvent, lang).wait
                         : id === 'asistente'
-                        ? (aiConfig.api_key.trim() ? 'IA · en línea' : 'Local · sin envío')
+                        ? (aiConfig.api_key.trim() ? tr('IA · en línea', 'AI · online') : tr('Local · sin envío', 'Local · no upload'))
                         : id === 'clima'
-                        ? (weather?.error ? weather.error : weather ? `${weather.temp}° · ${weather.desc}` : 'Cargando…')
+                        ? (weather?.error
+                            ? (weather.error === 'notfound' ? tr('Ciudad no encontrada', 'City not found') : tr('Sin conexión', 'Offline'))
+                            : weather ? `${weather.temp}° · ${describeWeather(weather.code, lang)}` : tr('Cargando…', 'Loading…'))
                         : id === 'pomodoro'
-                        ? `${fmtTime(pomo.remaining)} · ${pomo.running ? 'En curso' : pomo.mode === 'focus' ? 'Enfoque' : 'Descanso'}`
+                        ? `${fmtTime(pomo.remaining)} · ${pomo.running ? tr('En curso', 'Running') : pomo.mode === 'focus' ? tr('Enfoque', 'Focus') : tr('Descanso', 'Break')}`
                         : id === 'github'
-                        ? (githubUser ? `${ghRecent.length} eventos · 24 h` : 'Sin usuario')
+                        ? (githubUser ? `${ghRecent.length} ${tr('eventos', 'events')} · 24 h` : tr('Sin usuario', 'No user'))
                         : id === 'limites'
-                        ? (aiLimits ? `Req ${aiLimits.requests_remaining ?? '—'} · Tok ${aiLimits.tokens_remaining ?? '—'}` : limitsError ? 'Sin datos' : 'Cargando…')
+                        ? (aiLimits ? `Req ${aiLimits.requests_remaining ?? '—'} · Tok ${aiLimits.tokens_remaining ?? '—'}` : limitsError ? tr('Sin datos', 'No data') : tr('Cargando…', 'Loading…'))
                         : ''}
                     </span>
                   </span>
@@ -817,11 +922,11 @@ export default function App() {
           </div>
           <div className="sep" data-tauri-drag-region />
           <div className="dock-actions">
-            <button className="ctrl" title="Añadir / quitar módulos" onClick={() => { setPicker(true); setPanel(null); }}>
+            <button className="ctrl" title={tr('Añadir / quitar módulos', 'Add / remove modules')} onClick={() => { setPicker(true); setPanel(null); }}>
               <Plus size={16} />
             </button>
             <button className={'ctrl ' + (settings || panel === 'ajustes' ? 'active' : '')}
-              title="Ajustes de la barra" onClick={() => { setSettings(true); setPanel(null); }}>
+              title={tr('Ajustes de la barra', 'Bar settings')} onClick={() => { setSettings(true); setPanel(null); }}>
               <Settings size={16} />
             </button>
           </div>
@@ -837,8 +942,8 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.94, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }} transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}>
               <button className="close" onClick={() => setPicker(false)}><X size={16} /></button>
-              <h2>Módulos</h2>
-              <div className="sub">Personaliza qué módulos ver en la barra</div>
+              <h2>{tr('Módulos', 'Modules')}</h2>
+              <div className="sub">{tr('Personaliza qué módulos ver en la barra', 'Choose which modules appear on the bar')}</div>
               <div className="picker-grid">
                 {Object.entries(MODULES).map(([id, m]) => {
                   const active = widgets.includes(id);
@@ -848,7 +953,7 @@ export default function App() {
                       <input type="checkbox" checked={active}
                         onChange={() => setWidgets(ws => ws.includes(id) ? ws.filter(x => x !== id) : [...ws, id])} />
                       <span className="module-glyph"><Icon size={22} /></span>
-                      <span className="module-copy"><strong>{lang === 'en' ? m.en : m.label}</strong><small>{m.desc}</small></span>
+                      <span className="module-copy"><strong>{lang === 'en' ? m.en : m.label}</strong><small>{lang === 'en' ? m.descEn : m.desc}</small></span>
                     </label>
                   );
                 })}
