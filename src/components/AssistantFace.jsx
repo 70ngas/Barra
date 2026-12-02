@@ -39,10 +39,18 @@ export default function AssistantFace({ mood = 'idle', size = 22 }) {
         {eye(11.5)}
         {eye(20.5)}
       </g>
+      {mood === 'alert' && (
+        <>
+          <path d="M7.5 7.5 L14 9" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M24.5 7.5 L18 9" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      )}
       {mood === 'happy' ? (
         <path d="M10 21 Q16 27 22 21" stroke="var(--accent)" strokeWidth="2.2" fill="none" strokeLinecap="round" />
       ) : mood === 'talking' ? (
         <ellipse cx="16" cy="23" rx="3" ry="2.6" fill="var(--accent)" />
+      ) : mood === 'alert' ? (
+        <circle cx="16" cy="23" r="2.3" fill="var(--accent)" />
       ) : mood === 'thinking' ? (
         <path d="M12 23 Q16 20 20 23" stroke="var(--accent)" strokeWidth="2" fill="none" strokeLinecap="round" />
       ) : (

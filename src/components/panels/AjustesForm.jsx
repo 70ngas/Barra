@@ -1,4 +1,5 @@
 import React from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { Settings } from 'lucide-react';
 import { LANGS, t } from '../../i18n/index.js';
 
@@ -17,7 +18,14 @@ export default function AjustesForm({
 }) {
   const L = key => t(lang, key);
   const en = lang === 'en';
-  const sttModels = (aiModels || []).filter(m => /whisper|transcribe|speech|audio/i.test(m));
+  const detected = (aiModels || []).filter(m => /whisper|transcribe|speech|audio/i.test(m));
+  const base = (aiConfig.base_url || '').toLowerCase();
+  const fallbackStt = base.includes('groq')
+    ? ['whisper-large-v3-turbo', 'whisper-large-v3']
+    : base.includes('openai.com')
+    ? ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe', 'whisper-1']
+    : ['whisper-1', 'whisper-large-v3-turbo'];
+  const sttModels = detected.length ? detected : fallbackStt;
 
   return (
     <>
@@ -134,6 +142,9 @@ export default function AjustesForm({
         {aiConfig.stt_model && !sttModels.includes(aiConfig.stt_model) && <option value={aiConfig.stt_model}>{aiConfig.stt_model} ({en ? 'current' : 'actual'})</option>}
       </select>
       <input type="text" placeholder={L('sttManual')} value={aiConfig.stt_model} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))} />
+      <div className="aihint">{en ? 'Voice provider (leave blank to use the same as chat)' : 'Proveedor de voz (vacío = el mismo del chat)'}</div>
+      <input type="text" placeholder="https://api.openai.com/v1" value={aiConfig.stt_base_url || ''} onChange={e => setAiConfig(c => ({ ...c, stt_base_url: e.target.value }))} />
+      <input type="password" placeholder={en ? 'Voice API key (optional)' : 'Clave API de voz (opcional)'} value={aiConfig.stt_api_key || ''} onChange={e => setAiConfig(c => ({ ...c, stt_api_key: e.target.value }))} />
       <div className="aihint">{L('sttLanguage')}</div>
       <select value={aiConfig.language} onChange={e => setAiConfig(c => ({ ...c, language: e.target.value }))}>
         <option value="es">Español (es)</option>
@@ -146,6 +157,23 @@ export default function AjustesForm({
         <option value="gl">Galego (gl)</option>
       </select>
       <div className="foot"><button onClick={onLoadModels}>{L('loadModels')}</button></div>
+
+      <p><strong>{en ? 'Voice test' : 'Prueba de voz'}</strong></p>
+      <div className="foot">
+        <button onClick={() => invoke('speak', { text: en ? 'Hello, I am Barra' : 'Hola, soy Barra' })
+          .then(() => alert(en ? 'Voice command OK' : 'Comando de voz OK'))
+          .catch(e => alert((en ? 'Voice error: ' : 'Error de voz: ') + (e?.message || e)))}>
+          {en ? 'Test voice' : 'Probar voz'}
+        </button>
+        <button onClick={async () => {
+          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+          let mic = 'no';
+          try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); mic = 'yes'; s.getTracks().forEach(t => t.stop()); } catch (e) { mic = 'error: ' + e.message; }
+          alert('MediaRecorder=' + (window.MediaRecorder ? 'yes' : 'no') + '\nWebSpeech=' + (SR ? 'yes' : 'no') + '\nMic=' + mic);
+        }}>
+          {en ? 'Test mic' : 'Probar mic'}
+        </button>
+      </div>
     </>
   );
 }

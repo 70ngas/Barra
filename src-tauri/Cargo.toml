@@ -1,6 +1,6 @@
 [package]
 name = "barra-app"
-version = "0.3.0"
+version = "0.3.1"
 description = "Barra complementaria para Windows"
 authors = ["Usuario"]
 edition = "2021"

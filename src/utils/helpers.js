@@ -65,15 +65,49 @@ export const clearNotice = key => {
 };
 
 /**
- * Síntesis de voz instantánea usando Web Speech API nativa de WebView2,
- * con fallback al comando Rust si speechSynthesis no está disponible.
+ * Síntesis de voz natural (Elvira, edge-tts) reproducida dentro de la app.
+ * Si el WebView bloquea la reproducción, usa el reproductor del sistema;
+ * como último recurso, la voz del navegador.
  */
-export async function speakText(text) {
-  if (!text) return;
+let voiceAudio = null;
+let voiceUrl = null;
+
+function base64ToBlob(b64, mime) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+async function playInApp(b64) {
+  if (typeof Audio === 'undefined') return false;
   try {
-    await invoke('speak', { text });
-    return;
-  } catch {}
+    if (voiceAudio) voiceAudio.pause();
+    if (voiceUrl) { URL.revokeObjectURL(voiceUrl); voiceUrl = null; }
+    voiceUrl = URL.createObjectURL(base64ToBlob(b64, 'audio/mpeg'));
+    voiceAudio = new Audio(voiceUrl);
+    await voiceAudio.play();
+    return true;
+  } catch (e) {
+    console.warn('barra: no se pudo reproducir dentro de la app', e?.message || e);
+    return false;
+  }
+}
+
+export async function speakText(text) {
+  if (!text) return 'empty';
+  try {
+    const b64 = await invoke('speak', { text });
+    if (typeof b64 === 'string' && b64.length > 200 && (await playInApp(b64))) return 'native';
+  } catch (e) {
+    console.warn('barra: voz natural no disponible', e?.message || e);
+  }
+  try {
+    await invoke('speak_external', { text });
+    return 'external';
+  } catch (e) {
+    console.warn('barra: reproductor del sistema no disponible', e?.message || e);
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -84,8 +118,12 @@ export async function speakText(text) {
       const esVoice = voices.find(v => v.lang.startsWith('es'));
       if (esVoice) utter.voice = esVoice;
       window.speechSynthesis.speak(utter);
-    } catch {}
+      return 'browser';
+    } catch (err) {
+      console.warn('barra: no se pudo hablar', err?.message || err);
+    }
   }
+  return 'failed';
 }
 
 export function parseTaskTime(text) {

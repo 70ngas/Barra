@@ -47,6 +47,7 @@ export default function App() {
   const [edge, setEdge]     = useState(() => load('edge', 'top'));
   const [theme, setTheme]   = useState(() => load('theme', 'dark'));
   const [lang, setLang]     = useState(() => getLanguage());
+  const [hoverTip, setHoverTip] = useState('');
   const [size, setSize]     = useState(() => load('size', 'm'));
   const [alwaysOnTop, setAlwaysOnTop] = useState(() => load('alwaysOnTop', false));
   const [autoHide, setAutoHide]       = useState(() => load('autoHide', false));
@@ -103,10 +104,20 @@ export default function App() {
   const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets);
   const { memory, setName, remember, greeting } = useAssistantMemory(lang);
 
+  // Ánimo del compañero: reacciona a lo que está pasando
+  const nextStart = nextEvent?.start ? new Date(nextEvent.start).getTime() : null;
+  const soon = nextStart && nextStart - Date.now() < 15 * 60 * 1000;
+  const faceMood = listening ? 'listening'
+    : chat.some(m => m.typing) ? 'thinking'
+    : systemHot || soon ? 'alert'
+    : panel === 'asistente' ? 'happy'
+    : 'idle';
+
   // ── Refs ──
   const winRef      = useRef(null);
   const dragRef     = useRef(null);
   const recorderRef = useRef(null);
+  const srRef = useRef(null);
   const speakRef    = useRef(false);
   const meetingKeyRef = useRef(null);
   const hotCountRef = useRef(0);
@@ -416,6 +427,13 @@ export default function App() {
       const models = await invoke('list_ai_models');
       setAiModels(models || []);
       setAiModelsError(models?.length ? '' : 'La API devolvió 0 modelos');
+      const voice = (models || []).find(m => /whisper|transcribe|speech|audio/i.test(m));
+      const base = (aiConfig.base_url || '').toLowerCase();
+      const fallback = base.includes('groq') ? 'whisper-large-v3-turbo' : 'whisper-1';
+      setAiConfig(c => ({
+        ...c,
+        stt_model: (voice || fallback)
+      }));
     } catch (e) {
       setAiModels([]);
       setAiModelsError(e?.message || String(e));
@@ -439,7 +457,7 @@ export default function App() {
 
   const handleBarCommand = useCallback(text => {
     const s = norm(text.toLowerCase().trim());
-    const nameMatch = t.match(/^(?:me llamo|mi nombre es|soy|my name is|call me)\s+(.+)/i);
+    const nameMatch = text.match(/^(?:me llamo|mi nombre es|soy|my name is|call me)\s+(.+)/i);
     if (nameMatch) {
       const who = setName(nameMatch[1].trim());
       return lang === 'en' ? `Nice to meet you, ${who}. I will remember it.` : `Encantado, ${who}. Lo recordaré.`;
@@ -489,15 +507,28 @@ export default function App() {
     return added;
   }, [addLocalEvent, showToast]);
 
-  const sendChat = useCallback(async text => {
-    const t = text.trim(); if (!t) return;
+  const askAi = async (args, ms = 20000) => Promise.race([
+    invoke('ask_ai', args),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('tiempo de espera agotado')), ms)),
+  ]);
+
+  const sendChat = useCallback(async (text, speak = false) => {
+    const t = text.trim(); if (!t) return '';
+    const finish = async answer => {
+      setChat(c => { const copy = [...c]; const i = copy.findIndex(m => m.typing); if (i >= 0) copy.splice(i, 1); return [...copy, { role: 'bot', text: answer }]; });
+      if (speak) {
+        showToast('Voy a contestar en voz…');
+        const result = await speakText(answer);
+        showToast(result === 'failed' ? 'No pude hablar' : result === 'browser' ? 'Hablando con voz del navegador' : 'Hablando…');
+      }
+      return answer;
+    };
     setChat(c => [...c, { role: 'user', text: t }, { role: 'bot', text: 'Pensando…', typing: true }]);
-    setTimeout(async () => {
+    await new Promise(r => setTimeout(r, 120));
+    try {
       const barAnswer = handleBarCommand(t);
       if (barAnswer) {
-        setChat(c => { const copy = [...c]; const i = copy.findIndex(m => m.typing); if (i >= 0) copy.splice(i, 1); return [...copy, { role: 'bot', text: barAnswer }]; });
-        if (speakRef.current) { speakRef.current = false; speakText(barAnswer); }
-        return;
+        return await finish(barAnswer);
       }
 
       const openCmd = t.match(/^(?:abrir|abre|lanza|inicia|ejecuta)\s+(.+)/i);
@@ -506,7 +537,7 @@ export default function App() {
         let found = findApp(name, appsList);
         if (!found && aiConfig.api_key.trim()) {
           try {
-            const raw = await invoke('ask_ai', { prompt: t, context: 'Apps disponibles: ' + appsList.map(a => a.name).slice(0, 250).join(', '), mode: 'app' });
+            const raw = await askAi({ prompt: t, context: 'Apps disponibles: ' + appsList.map(a => a.name).slice(0, 250).join(', '), mode: 'app' });
             const m = raw.match(/\{[\s\S]*\}/); const data = m ? JSON.parse(m[0]) : null;
             if (data?.name) found = findApp(data.name, appsList);
           } catch {}
@@ -516,9 +547,7 @@ export default function App() {
           try { await invoke('open_app', { path: found.path }); answer = 'Abriendo ' + found.name; }
           catch { answer = 'No pude abrir ' + found.name; }
         } else answer = 'No encontré «' + name + '» en el Menú Inicio.';
-        setChat(c => { const copy = [...c]; const i = copy.findIndex(m => m.typing); if (i >= 0) copy.splice(i, 1); return [...copy, { role: 'bot', text: answer }]; });
-        if (speakRef.current) { speakRef.current = false; speakText(answer); }
-        return;
+        return await finish(answer);
       }
 
       const isQuery = /(qué|que|cual|cuál|tengo|próximo|proximo|hay|ver|lista|dime)\b/i.test(t);
@@ -529,7 +558,7 @@ export default function App() {
         let evTitle = '', evStart = null;
         if (aiConfig.api_key.trim()) {
           try {
-            const raw = await invoke('ask_ai', { prompt: t, context: buildContext(), mode: 'event' });
+            const raw = await askAi({ prompt: t, context: buildContext(), mode: 'event' });
             const m = raw.match(/\{[\s\S]*\}/);
             const data = m ? JSON.parse(m[0]) : null;
             if (data?.title && data?.start) { const d = new Date(data.start); if (!isNaN(d)) { evTitle = data.title.trim(); evStart = d.toISOString(); } }
@@ -561,9 +590,7 @@ export default function App() {
         } else {
           answer = 'Para agendarlo necesito el día y la hora. Prueba por ejemplo: «Agendar dentista mañana a las 10:30».';
         }
-        setChat(c => { const copy = [...c]; const i = copy.findIndex(m => m.typing); if (i >= 0) copy.splice(i, 1); return [...copy, { role: 'bot', text: answer }]; });
-        if (speakRef.current) { speakRef.current = false; speakText(answer); }
-        return;
+        return await finish(answer);
       }
 
       const local = respond(t, tasks, notes, new Date(), nextEvent, weather, lang);
@@ -571,26 +598,55 @@ export default function App() {
       let taskTitle = local.task, taskDue = local.due;
       if (taskTitle && aiConfig.api_key.trim()) {
         try {
-          const raw = await invoke('ask_ai', { prompt: t, context: buildContext(), mode: 'task' });
+          const raw = await askAi({ prompt: t, context: buildContext(), mode: 'task' });
           const match = raw.match(/\{[\s\S]*\}/); const data = match ? JSON.parse(match[0]) : null;
           if (data?.title) taskTitle = data.title;
           if (data?.due) { const d = new Date(data.due); taskDue = isNaN(d) ? null : d.toISOString(); } else taskDue = null;
         } catch {}
         answer = taskDue ? `Añadida: «${taskTitle}» para el ${new Date(taskDue).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}. Te avisaré 1 h antes.` : `Añadida: «${taskTitle}». Sin hora, no hay aviso.`;
       } else if (!local.task && !local.note && aiConfig.api_key.trim()) {
-        try { answer = await invoke('ask_ai', { prompt: t, context: buildContext(), mode: 'chat' }); }
+        try { answer = await askAi({ prompt: t, context: buildContext(), mode: 'chat' }); }
         catch (e) { answer = 'No pude conectar con la API: ' + (e?.message || e) + '\n\nModo local: ' + local.text; }
       }
-      setChat(c => { const copy = [...c]; const i = copy.findIndex(m => m.typing); if (i >= 0) copy.splice(i, 1); return [...copy, { role: 'bot', text: answer }]; });
-      if (speakRef.current) { speakRef.current = false; speakText(answer); }
+      const finalAnswer = await finish(answer);
       if (taskTitle) setTasks(ts => [...ts, { t: taskTitle, done: false, due: taskDue || null }]);
       if (local.note) setNotes(n => (n.trim() ? n + '\n' : '') + local.note);
-    }, 200);
+      return finalAnswer;
+    } catch (e) {
+      return await finish('Se me cruzaron los cables: ' + (e?.message || e));
+    }
   }, [handleBarCommand, buildContext, appsList, aiConfig, tasks, notes, nextEvent, upcomingEvents, handleAddLocalEvent, weather]);
+  const sendChatRef = useRef(sendChat);
+  useEffect(() => { sendChatRef.current = sendChat; }, [sendChat]);
 
-  // ── Voice ──
+  // ── Voice: proveedor de voz configurable, con Web Speech como respaldo ──
+  const startWebSpeech = () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { showToast('Dictado no disponible en este navegador'); return; }
+    const sr = new SR();
+    sr.lang = lang === 'en' ? 'en-US' : 'es-ES';
+    sr.interimResults = false;
+    sr.continuous = false;
+    sr.onresult = ev => {
+      const text = ev.results[0][0].transcript;
+      setListening(false);
+      showToast('Escuchado: ' + text);
+      sendChatRef.current(text, true);
+    };
+    sr.onerror = ev => {
+      setListening(false);
+      showToast('Error al dictar: ' + (ev.error || 'desconocido'));
+    };
+    sr.onend = () => setListening(false);
+    srRef.current = sr;
+    sr.start();
+    showToast('Escuchando con el navegador…');
+  };
+
   const toggleVoice = async () => {
-    if (listening) { recorderRef.current?.stop(); return; }
+    if (listening) { srRef.current?.stop(); recorderRef.current?.stop(); return; }
+    setListening(true);
+    showToast('Escuchando… (clic para terminar)');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const rec = new MediaRecorder(stream);
@@ -605,20 +661,28 @@ export default function App() {
         for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
         try {
           const text = await invoke('transcribe_audio', { audio: btoa(binary) });
-          if (text?.trim()) { showToast('Escuchado: ' + text); speakRef.current = true; sendChat(text); }
-        } catch (e) { showToast('No pude transcribir: ' + (e?.message || e)); }
+          if (text?.trim()) {
+            showToast('Escuchado: ' + text);
+            await sendChatRef.current(text, true);
+          } else startWebSpeech();
+        } catch (e) {
+          showToast('Proveedor de voz falló, uso el navegador');
+          startWebSpeech();
+        }
       };
       recorderRef.current = rec;
-      rec.start(); setListening(true);
-      showToast('Escuchando… (clic para terminar)');
+      rec.start();
       setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 8000);
-    } catch { showToast('No se pudo acceder al micrófono'); }
+    } catch {
+      showToast('Sin micrófono, uso el navegador');
+      startWebSpeech();
+    }
   };
 
   // ── Render panel ──
   const renderPanel = () => {
     switch (panel) {
-      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!aiConfig.api_key.trim()} lang={lang} face={<AssistantFace mood={chat.some(m => m.typing) ? 'thinking' : listening ? 'listening' : 'idle'} size={30} />} />;
+      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!aiConfig.api_key.trim()} lang={lang} face={<AssistantFace mood={faceMood} size={30} />} memory={memory} onForget={() => setName('')} />;
       case 'musica':    return <MusicaPanel media={media} onControl={controlMedia} lang={lang} />;
       case 'sistema':   return <SistemaPanel stats={stats} lang={lang} />;
       case 'agenda':    return <AgendaPanel now={now} upcomingEvents={upcomingEvents} onAddLocalEvent={handleAddLocalEvent} onDeleteLocalEvent={deleteLocalEvent} lang={lang} />;
@@ -681,11 +745,19 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        <div className="dock" data-tauri-drag-region onMouseDown={startDrag}>
+        {hoverTip && (
+          <motion.div className="assistant-tip" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            {hoverTip}
+          </motion.div>
+        )}
+
+        <div className="dock" onMouseDown={startDrag}>
           <span className="grip" data-tauri-drag-region onMouseDown={startDrag} title="Arrastrar barra">
             <GripVertical size={16} />
           </span>
           <button className={'tile icon ' + (listening ? 'listening' : '')} onClick={toggleVoice}
+            data-tauri-drag-region="false"
+            onMouseDown={e => e.stopPropagation()}
             title={listening ? 'Escuchando… clic para terminar' : 'Asistente de voz'}>
             {listening ? <Square size={14} fill="currentColor" /> : <Mic size={17} />}
           </button>
@@ -704,10 +776,12 @@ export default function App() {
                   onDragOver={e => e.preventDefault()}
                   onDrop={e => drop(e, id)}
                   onClick={() => setPanel(panel === id ? null : id)}
+                  onMouseEnter={() => { if (id === 'asistente') setHoverTip(greeting(nextEvent, tasks)); }}
+                  onMouseLeave={() => setHoverTip('')}
                 >
                   <span className="glyph">
                     {id === 'asistente'
-                      ? <AssistantFace mood={listening ? 'listening' : chat.some(m => m.typing) ? 'thinking' : 'idle'} size={20} />
+                      ? <AssistantFace mood={faceMood} size={20} />
                       : <ModIcon size={16} />}
                   </span>
                   <span className="lines">

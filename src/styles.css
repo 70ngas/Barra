@@ -495,6 +495,40 @@ h3 {
 }
 .panel-close:hover { background: var(--hover); color: var(--text); }
 
+.assistant-memory {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 10px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--tile);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.assistant-memory button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.assistant-tip {
+  max-width: 420px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-panel);
+  color: var(--text);
+  font-size: 12px;
+  text-align: center;
+}
+
 .panel input[type=text],
 .panel input[type=password],
 .panel input[type="datetime-local"],
