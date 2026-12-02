@@ -455,6 +455,9 @@ h3 {
 }
 
 .chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   border: 1px solid var(--border);
   background: var(--tile);
   color: var(--text);
@@ -464,6 +467,11 @@ h3 {
   font-size: 11px;
   cursor: pointer;
   transition: all 0.14s ease;
+}
+
+.chips button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .chips button:hover {
@@ -476,17 +484,22 @@ h3 {
   gap: 6px;
 }
 
-.panel-close {
+.panel-tools {
   position: sticky;
   float: right;
   top: 0;
   right: 0;
   z-index: 3;
+  display: flex;
+  gap: 6px;
+  margin: -4px -6px 0 0;
+}
+
+.panel-close {
   display: grid;
   place-items: center;
   width: 26px;
   height: 26px;
-  margin: -4px -6px 0 0;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--tile);
@@ -494,6 +507,7 @@ h3 {
   cursor: pointer;
 }
 .panel-close:hover { background: var(--hover); color: var(--text); }
+.panel-close:disabled { opacity: 0.35; cursor: default; }
 
 .assistant-memory {
   display: flex;
