@@ -88,8 +88,7 @@ async function playInApp(b64) {
     voiceAudio = new Audio(voiceUrl);
     await voiceAudio.play();
     return true;
-  } catch (e) {
-    console.warn('barra: no se pudo reproducir dentro de la app', e?.message || e);
+  } catch {
     return false;
   }
 }
@@ -99,15 +98,11 @@ export async function speakText(text) {
   try {
     const b64 = await invoke('speak', { text });
     if (typeof b64 === 'string' && b64.length > 200 && (await playInApp(b64))) return 'native';
-  } catch (e) {
-    console.warn('barra: voz natural no disponible', e?.message || e);
-  }
+  } catch {}
   try {
     await invoke('speak_external', { text });
     return 'external';
-  } catch (e) {
-    console.warn('barra: reproductor del sistema no disponible', e?.message || e);
-  }
+  } catch {}
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -119,9 +114,7 @@ export async function speakText(text) {
       if (esVoice) utter.voice = esVoice;
       window.speechSynthesis.speak(utter);
       return 'browser';
-    } catch (err) {
-      console.warn('barra: no se pudo hablar', err?.message || err);
-    }
+    } catch {}
   }
   return 'failed';
 }

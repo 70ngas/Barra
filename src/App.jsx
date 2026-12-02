@@ -40,6 +40,13 @@ import LimitesPanel from './components/panels/LimitesPanel.jsx';
 import AjustesForm from './components/panels/AjustesForm.jsx';
 import AssistantFace from './components/AssistantFace.jsx';
 
+// ─── Helpers ───────────────────────────────────────────────────────────────────
+
+const askAi = (args, ms = 20000) => Promise.race([
+  invoke('ask_ai', args),
+  new Promise((_, reject) => setTimeout(() => reject(new Error('tiempo de espera agotado')), ms)),
+]);
+
 // ─── App ───────────────────────────────────────────────────────────────────────
 
 export default function App() {
@@ -278,7 +285,7 @@ export default function App() {
 
   useEffect(() => {
     if (!winRef.current) {
-      try { winRef.current = getCurrentWindow(); } catch (e) { console.error('barra: ventana', e); return; }
+      try { winRef.current = getCurrentWindow(); } catch { return; }
     }
     let cancelled = false;
     (async () => {
@@ -291,7 +298,6 @@ export default function App() {
         await w.setSize(new LogicalSize(width, height));
         await w.setPosition(new LogicalPosition(x, y));
       } catch (e) {
-        console.error('barra: posición/redimensión', e);
         if (panel || picker || settings) showToast('No se pudo abrir: ' + (e?.message || e));
       }
     })();
@@ -507,19 +513,14 @@ export default function App() {
     return added;
   }, [addLocalEvent, showToast]);
 
-  const askAi = async (args, ms = 20000) => Promise.race([
-    invoke('ask_ai', args),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('tiempo de espera agotado')), ms)),
-  ]);
-
   const sendChat = useCallback(async (text, speak = false) => {
     const t = text.trim(); if (!t) return '';
     const finish = async answer => {
       setChat(c => { const copy = [...c]; const i = copy.findIndex(m => m.typing); if (i >= 0) copy.splice(i, 1); return [...copy, { role: 'bot', text: answer }]; });
       if (speak) {
-        showToast('Voy a contestar en voz…');
+        showToast('Hablando…');
         const result = await speakText(answer);
-        showToast(result === 'failed' ? 'No pude hablar' : result === 'browser' ? 'Hablando con voz del navegador' : 'Hablando…');
+        if (result === 'failed') showToast('No pude hablar');
       }
       return answer;
     };
@@ -619,28 +620,26 @@ export default function App() {
   const sendChatRef = useRef(sendChat);
   useEffect(() => { sendChatRef.current = sendChat; }, [sendChat]);
 
-  // ── Voice: proveedor de voz configurable, con Web Speech como respaldo ──
+  // ── Voz: dictado con proveedor configurable; Web Speech como respaldo ──
+  const handleTranscript = text => {
+    if (!text?.trim()) return;
+    showToast('Escuchado: ' + text);
+    sendChatRef.current(text, true);
+  };
+
   const startWebSpeech = () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { showToast('Dictado no disponible en este navegador'); return; }
+    if (!SR) { showToast('Dictado no disponible'); return; }
     const sr = new SR();
     sr.lang = lang === 'en' ? 'en-US' : 'es-ES';
     sr.interimResults = false;
     sr.continuous = false;
-    sr.onresult = ev => {
-      const text = ev.results[0][0].transcript;
-      setListening(false);
-      showToast('Escuchado: ' + text);
-      sendChatRef.current(text, true);
-    };
-    sr.onerror = ev => {
-      setListening(false);
-      showToast('Error al dictar: ' + (ev.error || 'desconocido'));
-    };
+    sr.onresult = ev => { setListening(false); handleTranscript(ev.results[0][0].transcript); };
+    sr.onerror = ev => { setListening(false); showToast('No se pudo dictar: ' + (ev.error || 'desconocido')); };
     sr.onend = () => setListening(false);
     srRef.current = sr;
     sr.start();
-    showToast('Escuchando con el navegador…');
+    showToast('Dictando con el navegador…');
   };
 
   const toggleVoice = async () => {
@@ -653,7 +652,7 @@ export default function App() {
       const chunks = [];
       rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
       rec.onstop = async () => {
-        stream.getTracks().forEach(t => t.stop());
+        stream.getTracks().forEach(track => track.stop());
         setListening(false);
         const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
         const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -661,12 +660,10 @@ export default function App() {
         for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
         try {
           const text = await invoke('transcribe_audio', { audio: btoa(binary) });
-          if (text?.trim()) {
-            showToast('Escuchado: ' + text);
-            await sendChatRef.current(text, true);
-          } else startWebSpeech();
-        } catch (e) {
-          showToast('Proveedor de voz falló, uso el navegador');
+          if (text?.trim()) handleTranscript(text);
+          else startWebSpeech();
+        } catch {
+          showToast('Proveedor de voz no disponible, uso el navegador');
           startWebSpeech();
         }
       };
@@ -674,7 +671,6 @@ export default function App() {
       rec.start();
       setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 8000);
     } catch {
-      showToast('Sin micrófono, uso el navegador');
       startWebSpeech();
     }
   };
