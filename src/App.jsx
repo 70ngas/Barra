@@ -141,7 +141,8 @@ export default function App() {
   useEffect(() => {
     let untray, unshortcut;
     listen('tray-settings', () => { setPanel(null); setSettings(true); }).then(fn => { untray = fn; }).catch(() => {});
-    listen('global-shortcut', action => {
+    listen('global-shortcut', event => {
+      const action = event?.payload;
       if (action === 'voz') { voiceRef.current?.(); return; }
       if (action === 'asistente' || action === 'buscador' || action === 'pomodoro') {
         setSettings(false);
