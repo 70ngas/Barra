@@ -25,6 +25,72 @@ const DESCRIPTIONS = {
 
 const describe = code => DESCRIPTIONS[code] || 'Cambio de tiempo';
 
+const DESCRIPTIONS_EN = {
+  0: 'Clear',
+  1: 'Partly cloudy',
+  2: 'Cloudy',
+  3: 'Overcast',
+  45: 'Fog',
+  48: 'Fog',
+  51: 'Drizzle',
+  53: 'Drizzle',
+  55: 'Heavy drizzle',
+  61: 'Rain',
+  63: 'Rain',
+  65: 'Heavy rain',
+  71: 'Snow',
+  73: 'Snow',
+  75: 'Heavy snow',
+  80: 'Showers',
+  81: 'Showers',
+  82: 'Heavy showers',
+  95: 'Storm'
+};
+
+export const describeWeather = (code, lang = 'es') =>
+  lang === 'en' ? (DESCRIPTIONS_EN[code] || 'Changing weather') : describe(code);
+
+// Consulta puntual del clima de cualquier ciudad (para preguntas del asistente).
+export async function fetchWeatherFor(name) {
+  const geocode = async query => {
+    const geo = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=es&format=json`
+    );
+    const geoJson = await geo.json();
+    return geoJson.results?.[0] || null;
+  };
+
+  // «Río Cuarto, Córdoba» no geocodifica entero: probamos variantes más cortas.
+  const words = name.split(/[\s,]+/).filter(Boolean);
+  const candidates = [name, name.split(',')[0]];
+  for (let n = words.length - 1; n >= 2; n--) candidates.push(words.slice(0, n).join(' '));
+
+  let found = null;
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try { found = await geocode(candidate); } catch { found = null; }
+    if (found) break;
+  }
+  if (!found) return null;
+  const response = await fetch(
+    `https://api.open-meteo.com/v1/forecast?latitude=${found.latitude}&longitude=${found.longitude}` +
+      '&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m' +
+      '&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1'
+  );
+  const data = await response.json();
+  const label = found.country_code && found.country_code !== 'ES' ? `${found.name} (${found.country})` : found.name;
+  return {
+    city: label,
+    temp: Math.round(data.current.temperature_2m),
+    code: data.current.weather_code,
+    desc: describe(data.current.weather_code),
+    humidity: Math.round(data.current.relative_humidity_2m),
+    wind: Math.round(data.current.wind_speed_10m),
+    max: Math.round(data.daily.temperature_2m_max[0]),
+    min: Math.round(data.daily.temperature_2m_min[0])
+  };
+}
+
 export function useWeather() {
   const [city, setCityState] = useState(() => load('weather_city', 'Madrid'));
   const [coords, setCoords] = useState(() => load('weather_coords', null));
@@ -55,7 +121,7 @@ export function useWeather() {
           const geoJson = await geo.json();
           const found = geoJson.results?.[0];
           if (!found) {
-            if (alive) setWeather({ error: 'Ciudad no encontrada' });
+            if (alive) setWeather({ error: 'notfound' });
             return;
           }
           place = { lat: found.latitude, lon: found.longitude, name: city };
@@ -80,7 +146,7 @@ export function useWeather() {
           min: Math.round(data.daily.temperature_2m_min[0])
         });
       } catch {
-        if (alive) setWeather({ error: 'Sin conexión con Open-Meteo' });
+        if (alive) setWeather({ error: 'offline' });
       }
     })();
     return () => {

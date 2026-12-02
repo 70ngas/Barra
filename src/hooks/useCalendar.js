@@ -3,7 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { cancel } from '@tauri-apps/plugin-notification';
 import { load, save, notifId, scheduleNotice, getUpcomingEvents, norm } from '../utils/helpers';
 
-export function useCalendar(now) {
+export function useCalendar(now, lang = 'es') {
+  const en = lang === 'en';
   const [calConfig, setCalConfig] = useState({ ics_url: '' });
   const [realEvent, setRealEvent] = useState(null);
   const [localEvents, setLocalEvents] = useState(() => load('local_events', []));
@@ -25,15 +26,15 @@ export function useCalendar(now) {
     save('local_events', localEvents);
     localEvents.forEach(ev => {
       if (!ev.start) return;
-      scheduleNotice('le:' + ev.id, ev.start, 'Evento en 1 hora', ev.title);
+      scheduleNotice('le:' + ev.id, ev.start, en ? 'Event in 1 hour' : 'Evento en 1 hora', ev.title);
     });
-  }, [localEvents]);
+  }, [localEvents, en]);
 
   useEffect(() => {
     if (realEvent?.start) {
-      scheduleNotice('e:' + realEvent.title + ':' + realEvent.start, realEvent.start, 'Evento en 1 hora', realEvent.title);
+      scheduleNotice('e:' + realEvent.title + ':' + realEvent.start, realEvent.start, en ? 'Event in 1 hour' : 'Evento en 1 hora', realEvent.title);
     }
-  }, [realEvent]);
+  }, [realEvent, en]);
 
   const addLocalEvent = (title, startIso) => {
     const d = new Date(startIso);

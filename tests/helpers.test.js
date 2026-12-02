@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   pad, fmtTime, norm, taskLabel, notifId, findApp,
   parseTaskTime, stripTaskTime, eventInfo, getUpcomingEvents,
-  respond, clockParts
+  respond, clockParts, weatherCityFrom
 } from '../src/utils/helpers.js';
 
 const NOW = new Date('2026-12-01T09:00:00');
@@ -111,4 +111,12 @@ test('respond lista tareas pendientes con fecha', () => {
   const tasks = [{ t: 'Pagar', done: false, due: '2026-12-02T10:00:00Z' }];
   const r = respond('¿qué tengo pendiente?', tasks, '', NOW, null, null, 'es');
   assert.match(r.text, /Pagar/);
+});
+
+test('weatherCityFrom extrae la ciudad de la pregunta', () => {
+  assert.equal(weatherCityFrom('¿Qué tiempo hace en Londres?'), 'Londres');
+  assert.equal(weatherCityFrom('dime el clima de Buenos Aires por favor'), 'Buenos Aires');
+  assert.equal(weatherCityFrom('temperatura en Nueva York ahora'), 'Nueva York');
+  assert.equal(weatherCityFrom('¿qué tiempo hace en Río Cuarto, Córdoba?'), 'Río Cuarto, Córdoba');
+  assert.equal(weatherCityFrom('¿qué tiempo hace?'), '');
 });

@@ -1,13 +1,14 @@
 import React from 'react';
 import { Cpu } from 'lucide-react';
 
-export default function SistemaPanel({ stats }) {
+export default function SistemaPanel({ stats, lang }) {
+  const en = lang === 'en';
   return (
     <>
       <h3>
-        <Cpu size={18} color="var(--accent)" /> Sistema
+        <Cpu size={18} color="var(--accent)" /> {en ? 'System' : 'Sistema'}
       </h3>
-      <div className="sub">Datos de hardware en tiempo real</div>
+      <div className="sub">{en ? 'Live hardware data' : 'Datos de hardware en tiempo real'}</div>
       <div className="meterRow">
         <span>CPU</span>
         <div className="meter">
@@ -16,21 +17,21 @@ export default function SistemaPanel({ stats }) {
         <span>{Math.round(stats.cpu)}%</span>
       </div>
       <div className="meterRow">
-        <span>Memoria</span>
+        <span>{en ? 'Memory' : 'Memoria'}</span>
         <div className="meter">
           <i style={{ width: stats.ram + '%' }} />
         </div>
         <span>{Math.round(stats.ram)}%</span>
       </div>
       <div className="row">
-        <span>En uso</span>
+        <span>{en ? 'In use' : 'En uso'}</span>
         <span>
-          {stats.ram_used_gb.toFixed(1)} GB de {stats.ram_total_gb.toFixed(1)} GB
+          {stats.ram_used_gb.toFixed(1)} GB {en ? 'of' : 'de'} {stats.ram_total_gb.toFixed(1)} GB
         </span>
       </div>
       {(stats.gpus || []).length === 0 && (
         <div className="sub" style={{ marginTop: 10 }}>
-          Sin datos de GPU dedicados
+          {en ? 'No dedicated GPU data' : 'Sin datos de GPU dedicados'}
         </div>
       )}
       {(stats.gpus || []).map((gpu, i) => (

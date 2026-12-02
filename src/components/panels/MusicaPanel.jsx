@@ -1,39 +1,40 @@
 import React from 'react';
 import { Music, Play, Pause, SkipBack, SkipForward } from 'lucide-react';
 
-export default function MusicaPanel({ media, onControl }) {
+export default function MusicaPanel({ media, onControl, lang }) {
+  const en = lang === 'en';
   return (
     <>
       <h3>
-        <Music size={18} color="var(--accent)" /> Multimedia
+        <Music size={18} color="var(--accent)" /> {en ? 'Media' : 'Multimedia'}
         {media?.app_name && <span className="badge">{media.app_name}</span>}
       </h3>
-      <div className="sub">Control global de reproducción en Windows</div>
+      <div className="sub">{en ? 'Global playback control on Windows' : 'Control global de reproducción en Windows'}</div>
       {!media ? (
         <div className="media-empty">
           <div className="sub" style={{ margin: 0 }}>
-            No hay reproducción multimedia activa en este momento.
+            {en ? 'Nothing is playing right now.' : 'No hay reproducción multimedia activa en este momento.'}
           </div>
         </div>
       ) : (
         <div className="media-box">
           <div className="media-meta">
-            <div className="media-title">{media.title || 'Sin título'}</div>
-            <div className="media-artist">{media.artist || 'Artista desconocido'}</div>
+            <div className="media-title">{media.title || (en ? 'Untitled' : 'Sin título')}</div>
+            <div className="media-artist">{media.artist || (en ? 'Unknown artist' : 'Artista desconocido')}</div>
             {media.album && <div className="media-album">{media.album}</div>}
           </div>
           <div className="media-controls">
-            <button className="media-btn" onClick={() => onControl('prev')} title="Anterior">
+            <button className="media-btn" onClick={() => onControl('prev')} title={en ? 'Previous' : 'Anterior'}>
               <SkipBack size={18} />
             </button>
             <button
               className="media-btn primary"
               onClick={() => onControl('play_pause')}
-              title={media.is_playing ? 'Pausar' : 'Reproducir'}
+              title={media.is_playing ? (en ? 'Pause' : 'Pausar') : (en ? 'Play' : 'Reproducir')}
             >
               {media.is_playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
             </button>
-            <button className="media-btn" onClick={() => onControl('next')} title="Siguiente">
+            <button className="media-btn" onClick={() => onControl('next')} title={en ? 'Next' : 'Siguiente'}>
               <SkipForward size={18} />
             </button>
           </div>
