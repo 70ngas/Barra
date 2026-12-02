@@ -170,16 +170,46 @@ fn speakable(text: &str) -> String {
     out
 }
 
+/// Carpeta dedicada a los audios temporales de la voz.
+fn voice_dir() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join("barra-voice");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+fn clean_voice_dir() {
+    if let Ok(entries) = std::fs::read_dir(voice_dir()) {
+        for entry in entries.flatten() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Limpia los temporales de voz, incluidos los de versiones anteriores
+/// que escribían directamente en %TEMP%. Se llama al arrancar la app.
+pub fn clean_voice_files() {
+    clean_voice_dir();
+    if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("barra_voice") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
 /// Genera un mp3 con edge-tts y devuelve su ruta temporal.
 fn synth_to_mp3(text: &str) -> Result<std::path::PathBuf, String> {
     let spoken = speakable(text);
-    let dir = std::env::temp_dir();
+    let dir = voice_dir();
+    clean_voice_dir();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let txt = dir.join(format!("barra_voice_{}.txt", stamp));
-    let mp3 = dir.join(format!("barra_voice_{}.mp3", stamp));
+    let txt = dir.join(format!("barra-voice-{}.txt", stamp));
+    let mp3 = dir.join(format!("barra-voice-{}.mp3", stamp));
     std::fs::write(&txt, spoken.as_bytes()).map_err(|e| e.to_string())?;
 
     let generated = Command::new("python")
@@ -209,8 +239,9 @@ fn synth_to_mp3(text: &str) -> Result<std::path::PathBuf, String> {
 pub fn speak(text: String) -> Result<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let mp3 = synth_to_mp3(&text)?;
-    let bytes = std::fs::read(&mp3).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(&mp3);
     let _ = std::fs::remove_file(&mp3);
+    let bytes = bytes.map_err(|e| e.to_string())?;
     if bytes.is_empty() {
         return Err("Audio vacío".into());
     }
@@ -260,5 +291,17 @@ mod tests {
     #[test]
     fn speakable_keeps_other_text() {
         assert_eq!(speakable("Hola mundo"), "Hola mundo");
+    }
+
+    #[test]
+    fn clean_voice_files_removes_leftovers() {
+        let dir = voice_dir();
+        let current = dir.join("barra-voice-test.mp3");
+        std::fs::write(&current, b"x").unwrap();
+        let legacy = std::env::temp_dir().join("barra_voice_test_tmp.mp3");
+        std::fs::write(&legacy, b"x").unwrap();
+        clean_voice_files();
+        assert!(!current.exists());
+        assert!(!legacy.exists());
     }
 }
