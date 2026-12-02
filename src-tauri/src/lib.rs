@@ -288,7 +288,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts(["alt+space", "alt+b", "alt+p"])
+                .with_shortcuts(["alt+space", "alt+b", "alt+p", "alt+m"])
                 .expect("atajos globales")
                 .with_handler(|app, shortcut, event| {
                     use tauri::{Emitter, Manager};
@@ -296,10 +296,13 @@ pub fn run() {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
-                    let action = if shortcut.to_string().contains("Space") {
+                    let key = shortcut.to_string().to_lowercase();
+                    let action = if key.contains("space") {
                         "asistente"
-                    } else if shortcut.to_string().to_lowercase().contains('b') {
+                    } else if key.contains('b') {
                         "buscador"
+                    } else if key.contains('m') {
+                        "voz"
                     } else {
                         "pomodoro"
                     };
