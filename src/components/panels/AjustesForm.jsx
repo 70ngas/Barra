@@ -17,6 +17,8 @@ export default function AjustesForm({
 }) {
   const L = key => t(lang, key);
   const en = lang === 'en';
+  const BUILTIN_PROFILES = { trabajo: 'Work', foco: 'Focus', personal: 'Personal', actual: 'Current' };
+  const profileLabel = p => (en ? BUILTIN_PROFILES[p.id] || p.label : p.label);
   const detected = (aiModels || []).filter(m => /whisper|transcribe|speech|audio/i.test(m));
   const base = (aiConfig.base_url || '').toLowerCase();
   const fallbackStt = base.includes('groq')
@@ -74,7 +76,7 @@ export default function AjustesForm({
       <p><strong>{en ? 'Dock profiles' : 'Perfiles de la barra'}</strong></p>
       <div className="grid">
         {(profiles || []).map(p => (
-          <button key={p.id} className="opt" onClick={() => applyProfile(p.id)}>{p.label}</button>
+          <button key={p.id} className="opt" onClick={() => applyProfile(p.id)}>{profileLabel(p)}</button>
         ))}
       </div>
       <div className="foot">

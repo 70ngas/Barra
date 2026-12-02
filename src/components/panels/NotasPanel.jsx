@@ -1,14 +1,16 @@
 import React from 'react';
 import { FileText } from 'lucide-react';
 
-export default function NotasPanel({ notes, setNotes }) {
+export default function NotasPanel({ notes, setNotes, lang }) {
+  const en = lang === 'en';
   return (
     <>
       <h3>
-        <FileText size={18} color="var(--accent)" /> Notas Rápidas
+        <FileText size={18} color="var(--accent)" /> {en ? 'Quick notes' : 'Notas Rápidas'}
       </h3>
-      <div className="sub">Texto libre guardado localmente</div>
-      <textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="Escribe notas aquí…" />
+      <div className="sub">{en ? 'Free text, saved locally' : 'Texto libre guardado localmente'}</div>
+      <textarea value={notes} onChange={e => setNotes(e.target.value)}
+        placeholder={en ? 'Write your notes here…' : 'Escribe notas aquí…'} />
     </>
   );
 }

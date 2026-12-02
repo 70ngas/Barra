@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CloudSun } from 'lucide-react';
 import { t } from '../../i18n/index.js';
+import { describeWeather } from '../../hooks/useWeather.js';
 
 export default function ClimaPanel({ weather, city, onCity, lang }) {
   const L = key => t(lang, key);
@@ -15,7 +16,11 @@ export default function ClimaPanel({ weather, city, onCity, lang }) {
       </h3>
       <div className="sub">{en ? 'Open-Meteo · no API key' : 'Open-Meteo · sin clave de API'}</div>
       {weather?.error ? (
-        <div className="sub">{weather.error}</div>
+        <div className="sub">
+          {weather.error === 'notfound'
+            ? (en ? 'City not found' : 'Ciudad no encontrada')
+            : (en ? 'No connection to Open-Meteo' : 'Sin conexión con Open-Meteo')}
+        </div>
       ) : !weather ? (
         <div className="sub">{L('loading')}</div>
       ) : (
@@ -23,7 +28,7 @@ export default function ClimaPanel({ weather, city, onCity, lang }) {
           <div className="clima-main">
             <span className="clima-temp">{weather.temp}°</span>
             <span>
-              {weather.desc}
+              {describeWeather(weather.code, lang)}
               <small>
                 {en ? 'Low' : 'Mín'} {weather.min}° · {en ? 'High' : 'Máx'} {weather.max}°
               </small>

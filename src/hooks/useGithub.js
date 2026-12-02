@@ -12,7 +12,7 @@ const LABELS = {
   ReleaseEvent: 'release'
 };
 
-export function useGithub() {
+export function useGithub(lang = 'es') {
   const [user, setUserState] = useState(() => load('github_user', ''));
   const [events, setEvents] = useState([]);
   const [error, setError] = useState(null);
@@ -48,7 +48,7 @@ export function useGithub() {
       .catch(e => {
         if (alive) {
           setEvents([]);
-          setError(e.message || 'Error de GitHub');
+          setError(e.message || (lang === 'en' ? 'GitHub error' : 'Error de GitHub'));
         }
       });
     return () => {
@@ -61,5 +61,13 @@ export function useGithub() {
     return !isNaN(d) && Date.now() - d.getTime() < 24 * 60 * 60 * 1000;
   });
 
-  return { user, setUser, events, recent, error, label: type => LABELS[type] || type };
+  const label = type => {
+    if (lang === 'en') {
+      const EN = { IssueCommentEvent: 'comment', CreateEvent: 'created' };
+      return EN[type] || LABELS[type] || type;
+    }
+    return LABELS[type] || type;
+  };
+
+  return { user, setUser, events, recent, error, label };
 }

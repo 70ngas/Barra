@@ -10,8 +10,18 @@ const builtins = [
   { id: 'personal', label: 'Personal', widgets: ['asistente', 'musica', 'agenda', 'clima', 'notas'] }
 ];
 
-export function useProfiles(widgets, setWidgets) {
-  const profiles = load(KEY, builtins);
+const LABELS = {
+  trabajo: { es: 'Trabajo', en: 'Work' },
+  foco: { es: 'Foco', en: 'Focus' },
+  personal: { es: 'Personal', en: 'Personal' },
+  actual: { es: 'Actual', en: 'Current' }
+};
+
+export function useProfiles(widgets, setWidgets, lang = 'es') {
+  const profiles = load(KEY, builtins).map(p => {
+    const l = LABELS[p.id];
+    return l ? { ...p, label: l[lang] || l.es } : p;
+  });
 
   const saveProfile = useCallback((id, label) => {
     const next = [...load(KEY, builtins).filter(p => p.id !== id), { id, label, widgets: [...widgets] }];

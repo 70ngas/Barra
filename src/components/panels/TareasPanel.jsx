@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { CheckSquare, Trash2 } from 'lucide-react';
 
-export default function TareasPanel({ tasks, setTasks, onDelete }) {
+export default function TareasPanel({ tasks, setTasks, onDelete, lang }) {
+  const en = lang === 'en';
   const [value, setValue] = useState('');
   const [due, setDue] = useState('');
 
@@ -15,10 +16,10 @@ export default function TareasPanel({ tasks, setTasks, onDelete }) {
   return (
     <>
       <h3>
-        <CheckSquare size={18} color="var(--accent)" /> Tareas
+        <CheckSquare size={18} color="var(--accent)" /> {en ? 'Tasks' : 'Tareas'}
       </h3>
-      <div className="sub">Se guardan en este equipo · aviso 1 h antes</div>
-      {tasks.length === 0 && <div className="sub">Sin tareas pendientes. Añade una abajo.</div>}
+      <div className="sub">{en ? 'Saved on this device · reminder 1 h before' : 'Se guardan en este equipo · aviso 1 h antes'}</div>
+      {tasks.length === 0 && <div className="sub">{en ? 'No pending tasks. Add one below.' : 'Sin tareas pendientes. Añade una abajo.'}</div>}
       <div>
         {tasks.map((t, i) => (
           <div key={i} className={'task ' + (t.done ? 'done' : '')}>
@@ -31,11 +32,11 @@ export default function TareasPanel({ tasks, setTasks, onDelete }) {
               {t.t}
               {t.due && (
                 <small style={{ display: 'block', color: 'var(--muted)' }}>
-                  {new Date(t.due).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}
+                  {new Date(t.due).toLocaleString(en ? 'en-GB' : 'es-ES', { dateStyle: 'medium', timeStyle: 'short' })}
                 </small>
               )}
             </span>
-            <button onClick={() => onDelete(i)} title="Eliminar">
+            <button onClick={() => onDelete(i)} title={en ? 'Delete' : 'Eliminar'}>
               <Trash2 size={13} />
             </button>
           </div>
@@ -44,7 +45,7 @@ export default function TareasPanel({ tasks, setTasks, onDelete }) {
       <input
         type="text"
         value={value}
-        placeholder="Nueva tarea"
+        placeholder={en ? 'New task' : 'Nueva tarea'}
         style={{ marginTop: 8, width: '100%' }}
         onChange={e => setValue(e.target.value)}
         onKeyDown={e => {
@@ -54,7 +55,7 @@ export default function TareasPanel({ tasks, setTasks, onDelete }) {
       <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
         <input type="datetime-local" value={due} onChange={e => setDue(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
         <button className="btn" onClick={add}>
-          Añadir
+          {en ? 'Add' : 'Añadir'}
         </button>
       </div>
     </>

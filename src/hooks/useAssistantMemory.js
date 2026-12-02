@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { load, save, clockParts } from '../utils/helpers';
+import { load, save } from '../utils/helpers';
 
 const KEY = 'assistant_memory';
 const defaults = { name: '', lastGreeting: '' };
@@ -22,7 +22,6 @@ export function useAssistantMemory(lang = 'es') {
   }, []);
 
   const greeting = useCallback((nextEvent, tasks) => {
-    const c = clockParts(new Date());
     const hour = new Date().getHours();
     const m = load(KEY, defaults);
     const name = m.name ? `, ${m.name}` : '';

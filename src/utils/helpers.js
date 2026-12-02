@@ -7,8 +7,8 @@ export const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', '
 export const pad = n => String(n).padStart(2, '0');
 export const fmtTime = seconds => pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
 export const norm = str => str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-export const taskLabel = t =>
-  t.t + (t.due ? ' (' + new Date(t.due).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' }) + ')' : '');
+export const taskLabel = (t, lang = 'es') =>
+  t.t + (t.due ? ' (' + new Date(t.due).toLocaleString(lang === 'en' ? 'en-GB' : 'es-ES', { dateStyle: 'medium', timeStyle: 'short' }) + ')' : '');
 
 export const load = (k, d) => {
   try {
@@ -153,10 +153,13 @@ export function stripTaskTime(text) {
     .replace(/^(de|para|que|to|for)\s+/i, '');
 }
 
-export function clockParts(now) {
+export function clockParts(now, lang = 'es') {
+  const date = lang === 'en'
+    ? new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(now)
+    : days[now.getDay()] + ', ' + now.getDate() + ' ' + months[now.getMonth()];
   return {
     time: pad(now.getHours()) + ':' + pad(now.getMinutes()),
-    date: days[now.getDay()] + ', ' + now.getDate() + ' ' + months[now.getMonth()]
+    date
   };
 }
 
@@ -188,22 +191,23 @@ export function getUpcomingEvents(now, realEvent, localEvents) {
   return list;
 }
 
-export function eventInfo(now, nextEv) {
+export function eventInfo(now, nextEv, lang = 'es') {
+  const en = lang === 'en';
   if (nextEv?.start) {
     const d = new Date(nextEv.start);
     if (!isNaN(d)) {
       const diff = Math.max(0, Math.round((d - now) / 60000));
-      const hour = nextEv.all_day ? 'todo el día' : pad(d.getHours()) + ':' + pad(d.getMinutes());
+      const hour = nextEv.all_day ? (en ? 'all day' : 'todo el día') : pad(d.getHours()) + ':' + pad(d.getMinutes());
       const wait =
         diff >= 1440
-          ? `en ${Math.floor(diff / 1440)} d`
+          ? (en ? `in ${Math.floor(diff / 1440)} d` : `en ${Math.floor(diff / 1440)} d`)
           : diff >= 60
-          ? `en ${Math.floor(diff / 60)} h ${pad(diff % 60)} min`
-          : `en ${diff} min`;
+          ? (en ? `in ${Math.floor(diff / 60)} h ${pad(diff % 60)} min` : `en ${Math.floor(diff / 60)} h ${pad(diff % 60)} min`)
+          : (en ? `in ${diff} min` : `en ${diff} min`);
       return {
         label: nextEv.title,
         hour,
-        date: d.toLocaleDateString('es-ES', { dateStyle: 'medium' }),
+        date: d.toLocaleDateString(en ? 'en-GB' : 'es-ES', { dateStyle: 'medium' }),
         wait,
         real: true,
         allDay: !!nextEv.all_day,
@@ -211,22 +215,43 @@ export function eventInfo(now, nextEv) {
       };
     }
   }
-  return { label: 'Sin eventos', hour: '—', wait: 'sin eventos', real: false, empty: true };
+  return { label: en ? 'No events' : 'Sin eventos', hour: '—', wait: en ? 'no events' : 'sin eventos', real: false, empty: true };
 }
 
-export function summarize(tasks, notes, now, event) {
-  const c = clockParts(now),
-    e = eventInfo(now, event),
-    pend = tasks.filter(t => !t.done).map(taskLabel);
-  const agenda = e.empty ? 'Sin próximos eventos' : `Próximo evento: ${e.label} a las ${e.hour} (${e.wait})`;
-  return `Son las ${c.time} (${c.date}).\n${agenda}.\nTareas pendientes (${pend.length}): ${pend.length ? pend.join(', ') : 'ninguna'}.\nNotas: ${notes.split('\n').filter(Boolean)[0] || 'sin notas'}.`;
+export function summarize(tasks, notes, now, event, lang = 'es') {
+  const en = lang === 'en';
+  const c = clockParts(now, lang),
+    e = eventInfo(now, event, lang),
+    pend = tasks.filter(t => !t.done).map(x => taskLabel(x, lang));
+  const agenda = e.empty
+    ? (en ? 'No upcoming events' : 'Sin próximos eventos')
+    : (en ? `Next event: ${e.label} at ${e.hour} (${e.wait})` : `Próximo evento: ${e.label} a las ${e.hour} (${e.wait})`);
+  return en
+    ? `It is ${c.time} (${c.date}).\n${agenda}.\nPending tasks (${pend.length}): ${pend.length ? pend.join(', ') : 'none'}.\nNotes: ${notes.split('\n').filter(Boolean)[0] || 'none'}.`
+    : `Son las ${c.time} (${c.date}).\n${agenda}.\nTareas pendientes (${pend.length}): ${pend.length ? pend.join(', ') : 'ninguna'}.\nNotas: ${notes.split('\n').filter(Boolean)[0] || 'sin notas'}.`;
+}
+
+const WEATHER_FILLERS = /\b(ahora|hoy|mañana|esta (?:tarde|noche|semana)|por favor|en este momento)\b/gi;
+
+// Extrae la ciudad de una pregunta del tipo «¿qué tiempo hace en Londres?».
+export function weatherCityFrom(q) {
+  const s = String(q || '').replace(/[¿?¡!]/g, ' ');
+  const m = s.match(/(?:clima|tiempo|temperatura|weather|forecast)\s+(?:hace\s+)?(?:en|de|para|in)\s+(.+)/i);
+  if (!m) return '';
+  const city = m[1]
+    .replace(WEATHER_FILLERS, ' ')
+    .replace(/\b(?:hace|hay|está|esta)\b[^]*$/i, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.,;:]+|[\s.,;:]+$/g, '')
+    .split(/\s+/).slice(0, 4).join(' ');
+  return city.length >= 2 ? city : '';
 }
 
 export function respond(q, tasks, notes, now, event, weather, lang = 'es') {
   const s = q.toLowerCase().trim();
   const en = lang === 'en';
-  if (/^(hola|buenas|hey|hi|hello)/.test(s)) return { text: en ? 'Hi. I am in local mode: I answer with what is on the bar, without calling any service.' : 'Hola. Estoy en modo local: respondo con lo que hay en la barra, sin llamar a ningún servicio.' };
-  if (/(resum|resumen|mi día|el día|day summary|summarize)/.test(s)) return { text: summarize(tasks, notes, now, event) };
+  if (/^(hola|buenas|hey|hi|hello)/.test(s)) return { text: en ? 'Hi, I am Wen. I am in local mode: I answer with what is on the bar, without calling any service.' : 'Hola, soy Wen. Estoy en modo local: respondo con lo que hay en la barra, sin llamar a ningún servicio.' };
+  if (/(resum|resumen|mi día|el día|day summary|summarize)/.test(s)) return { text: summarize(tasks, notes, now, event, lang) };
   if (/(añad|agreg|crea|anota|recuérd|recordar).*tarea|^tarea\s*:|^recuérdame|^recordarme|add task|remind me/.test(s)) {
     const m =
       s.match(/(?:añad\w*|agreg\w*|crea\w*|anota)\s+(?:una\s+)?tarea\s*:?\s*(.+)/) ||
@@ -257,14 +282,14 @@ export function respond(q, tasks, notes, now, event, weather, lang = 'es') {
     return { text: `${en ? 'Note added' : 'Nota añadida'}: «${t}».`, note: t };
   }
   if (/(tarea|pendiente|task|pending)/.test(s)) {
-    const pend = tasks.filter(t => !t.done).map(taskLabel);
+    const pend = tasks.filter(t => !t.done).map(x => taskLabel(x, lang));
     return { text: pend.length ? `${en ? 'Pending' : 'Pendientes'}: ${pend.join(', ')}.` : (en ? 'You have no pending tasks.' : 'No tienes tareas pendientes.') };
   }
   if (/(cita|evento|agenda|reunión|reunion|appointment|event)/.test(s)) {
-    const e = eventInfo(now, event);
+    const e = eventInfo(now, event, lang);
     return { text: e.empty ? (en ? 'You have no upcoming events.' : 'No tienes próximos eventos.') : (en ? `Your next event is "${e.label}" on ${e.date} at ${e.hour} (${e.wait}).` : `Tu próximo evento es «${e.label}» el ${e.date} a las ${e.hour} (${e.wait}).`) };
   }
-  if (/(hora|reloj|time)/.test(s)) return { text: en ? `It is ${clockParts(now).time}.` : `Son las ${clockParts(now).time} del ${clockParts(now).date}.` };
+  if (/(hora|reloj|time)/.test(s)) return { text: en ? `It is ${clockParts(now, lang).time}.` : `Son las ${clockParts(now, lang).time} del ${clockParts(now, lang).date}.` };
   if (/(nota|note)/.test(s)) return { text: (en ? 'Your notes start with: "' : 'Tus notas empiezan por: «') + (notes.split('\n').filter(Boolean)[0] || (en ? 'none' : 'ninguna')) + (en ? '".' : '».') };
   if (/(clima|tiempo|weather)/.test(s)) {
     if (!weather || weather.error) return { text: en ? 'I have no weather data right now.' : 'No tengo datos del clima en este momento.' };
