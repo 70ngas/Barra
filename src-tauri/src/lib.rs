@@ -67,7 +67,7 @@ fn save_ai_config(config: AiConfig) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn ask_ai(prompt: String, context: String, mode: String) -> Result<String, String> {
+async fn ask_ai(prompt: String, context: String, mode: String, lang: Option<String>) -> Result<String, String> {
     let cfg = load_ai_config();
     if cfg.api_key.trim().is_empty() {
         return Err("Falta la clave de la API".into());
@@ -88,10 +88,19 @@ async fn ask_ai(prompt: String, context: String, mode: String) -> Result<String,
             "Extrae el nombre de la aplicación que quieren abrir. Responde SOLO con un objeto JSON válido con la forma {{\"name\":\"...\"}}, sin texto adicional. Usa el nombre corto de la app, sin palabras como 'abrir' o 'aplicación'. Apps disponibles: {}",
             context
         ),
-        _ => format!(
-            "Eres un asistente breve y útil. Responde siempre en español, en máximo 4 frases. Datos locales del usuario:\n{}",
-            context
-        ),
+        _ => {
+            if lang.as_deref() == Some("en") {
+                format!(
+                    "Your name is Wen and you are the Barra assistant. Be brief and useful. Always answer in English, in at most 4 sentences. If asked your name, say Wen; if asked about the model, say it may change depending on the configuration, without making up figures. Local user data:\n{}",
+                    context
+                )
+            } else {
+                format!(
+                    "Te llamas Wen y eres el asistente de Barra. Eres breve y útil. Responde siempre en español, en máximo 4 frases. Si te preguntan cómo te llamas, di Wen; si preguntan por el modelo, di que puede cambiar según la configuración, sin inventar cifras. Datos locales del usuario:\n{}",
+                    context
+                )
+            }
+        }
     };
 
     let body = serde_json::json!({
