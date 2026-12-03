@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from '@tauri-apps/api/window';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GripVertical, Mic, Square, Plus, Settings, X, Trash2 } from 'lucide-react';
+import { GripVertical, Mic, Square, Type, Plus, Settings, X, Trash2 } from 'lucide-react';
 
 import { MODULES, DEFAULT_WIDGETS } from './modules.js';
 import { getLanguage, setLanguage, t } from './i18n/index.js';
@@ -13,7 +13,8 @@ import {
   clockParts, eventInfo,
   speakText, parseTaskTime, stripTaskTime,
   respond, taskLabel, notifyNow, weatherCityFrom,
-  scheduleNotice, clearNotice
+  scheduleNotice, clearNotice, runDueNotices,
+  startMicLevel, stopMicLevel
 } from './utils/helpers.js';
 import { useSystemStats } from './hooks/useSystemStats.js';
 import { useMedia } from './hooks/useMedia.js';
@@ -51,6 +52,7 @@ const askAi = (args, ms = 20000) => Promise.race([
 ]);
 
 const VOICE_MAX_MS = 15000;
+const VOICE_PERMISSION_MS = 20000;
 const WELCOME = {
   es: { role: 'bot', text: 'Hola, soy Wen. Puedo resumir tu día, agendar eventos, añadir tareas o controlar tu música.' },
   en: { role: 'bot', text: "Hi, I'm Wen. I can summarize your day, schedule events, add tasks or control your music." }
@@ -96,6 +98,12 @@ export default function App() {
   const [panel, setPanel]     = useState(null);
   const [picker, setPicker]   = useState(false);
   const [settings, setSettings] = useState(false);
+  const [dragId, setDragId]   = useState(null);
+  const [dropTarget, setDropTarget] = useState(null);
+  const [compact, setCompact] = useState(() => {
+    const saved = load('compact_widgets', []);
+    return Array.isArray(saved) ? saved : [];
+  });
   const [toast, setToast]     = useState('');
   const [now, setNow]         = useState(new Date());
   const [listening, setListening] = useState(false);
@@ -131,7 +139,7 @@ export default function App() {
   const { city: weatherCity, setCity: setWeatherCity, weather } = useWeather();
   const { user: githubUser, setUser: setGithubUser, events: ghEvents, recent: ghRecent, error: ghError, label: ghLabel } = useGithub(lang);
   const { limits: aiLimits, error: limitsError } = useAiLimits();
-  useProactive({ now, tasks, events: upcomingEvents, aiLimits, enabled: meetingMode, lang });
+  useProactive({ now, tasks, events: upcomingEvents, aiLimits, lang });
   const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets, lang);
   const { memory, setName, remember, greeting } = useAssistantMemory(lang);
 
@@ -146,10 +154,10 @@ export default function App() {
 
   // ── Refs ──
   const winRef      = useRef(null);
-  const dragRef     = useRef(null);
   const recorderRef = useRef(null);
   const srRef = useRef(null);
   const voiceRef = useRef(null);
+  const voiceTokenRef = useRef(0);
   const speakRef    = useRef(false);
   const meetingKeyRef = useRef(null);
   const hotCountRef = useRef(0);
@@ -194,9 +202,10 @@ export default function App() {
     setLanguage(lang);
     save('edge', edge); save('theme', theme); save('size', size);
     save('widgets', widgets); save('chat', chat.filter(m => !m.greeting)); save('tasks', tasks); save('notes', notes);
+    save('compact_widgets', compact);
     save('alwaysOnTop', alwaysOnTop); save('autoHide', autoHide); save('monitorIndex', monitorIndex);
     save('meetingMode', meetingMode); save('systemAlerts', systemAlerts); save('pomodoro', pomo);
-  }, [edge, theme, size, lang, widgets, chat, tasks, notes, alwaysOnTop, autoHide, meetingMode, systemAlerts, pomo, monitorIndex]);
+  }, [edge, theme, size, lang, widgets, chat, tasks, notes, alwaysOnTop, autoHide, meetingMode, systemAlerts, pomo, monitorIndex, compact]);
 
   // El saludo inicial del chat sigue al idioma aunque estuviera ya guardado.
   useEffect(() => {
@@ -231,6 +240,13 @@ export default function App() {
       scheduleNotice(key, t.due, tr('Tarea en 1 hora', 'Task in 1 hour'), t.t);
     });
   }, [tasks, tr]);
+
+  // Los avisos programados se disparan desde aquí (el plugin no programa en escritorio).
+  useEffect(() => {
+    runDueNotices();
+    const h = setInterval(runDueNotices, 30 * 1000);
+    return () => clearInterval(h);
+  }, []);
 
   // ── Pomodoro ──
   const pomoStart = () => setPomo(p => ({ ...p, running: true, endsAt: Date.now() + p.remaining * 1000 }));
@@ -454,7 +470,7 @@ export default function App() {
     return () => document.removeEventListener('click', h);
   }, [panel, settings, picker]);
 
-  // ── Atajos: Ctrl+1…9 abre el módulo N, Ctrl+0/Esc cierra ──
+  // ── Atajos: Ctrl+1…9 abre el módulo N, Ctrl+0/Esc cierra, Ctrl+←/→ mueve ──
   useEffect(() => {
     const onKey = e => {
       const el = e.target;
@@ -467,6 +483,17 @@ export default function App() {
         return;
       }
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const tile = el?.closest?.('[data-widget]');
+        const id = tile?.dataset.widget;
+        const i = id ? widgets.indexOf(id) : -1;
+        const j = i + (e.key === 'ArrowLeft' ? -1 : 1);
+        if (i < 0 || j < 0 || j >= widgets.length) return;
+        e.preventDefault();
+        setWidgets(ws => { const next = [...ws]; [next[i], next[j]] = [next[j], next[i]]; return next; });
+        showToast(tr('Módulo movido a la posición ', 'Module moved to position ') + (j + 1));
+        return;
+      }
       if (e.key === '0') {
         e.preventDefault();
         setPanel(null);
@@ -483,20 +510,25 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [widgets, panel, picker, settings]);
+  }, [widgets, panel, picker, settings, showToast, tr]);
 
   // ── Drag ──
   const startDrag = e => {
     if (e.target.closest('button, input, textarea')) return;
     try { winRef.current?.startDragging(); } catch {}
   };
-  const drop = (e, id) => {
-    e.preventDefault();
-    const from = dragRef.current;
-    if (!from || from === id) return;
-    setWidgets(ws => { const copy = [...ws]; const a = copy.indexOf(from), b = copy.indexOf(id); copy.splice(a, 1); copy.splice(b, 0, from); return copy; });
-    dragRef.current = null;
+  const moveWidget = (from, to, after = false) => {
+    if (!from || !to || from === to) return;
+    setWidgets(ws => {
+      const next = ws.filter(x => x !== from);
+      let i = next.indexOf(to);
+      if (i < 0) return ws;
+      if (after) i += 1;
+      next.splice(i, 0, from);
+      return next;
+    });
   };
+  const toggleCompact = id => setCompact(cs => (cs.includes(id) ? cs.filter(x => x !== id) : [...cs, id]));
 
   // ── Save config ──
   const saveCal = async () => {
@@ -761,7 +793,7 @@ export default function App() {
 
   const startWebSpeech = () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { showToast(tr('Dictado no disponible', 'Dictation not available')); return; }
+    if (!SR) { setListening(false); showToast(tr('Dictado no disponible', 'Dictation not available')); return; }
     const sr = new SR();
     sr.lang = lang === 'en' ? 'en-US' : 'es-ES';
     sr.interimResults = false;
@@ -775,16 +807,39 @@ export default function App() {
   };
 
   const toggleVoice = async () => {
-    if (listening) { srRef.current?.stop(); recorderRef.current?.stop(); return; }
+    if (listening) {
+      voiceTokenRef.current += 1;
+      srRef.current?.stop();
+      recorderRef.current?.stop();
+      // Si el permiso seguía pendiente no hay nada que parar: cerramos igual.
+      setListening(false);
+      return;
+    }
     setListening(true);
     showToast(tr('Escuchando… (clic para terminar)', 'Listening… (click to stop)'));
+    const token = ++voiceTokenRef.current;
+    let timer = 0;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const pending = navigator.mediaDevices.getUserMedia({ audio: true });
+      // Si el permiso se concede tarde (o se cancela), no dejamos el micro abierto.
+      pending.then(s => {
+        if (token !== voiceTokenRef.current) s.getTracks().forEach(track => track.stop());
+      }).catch(() => {});
+      const stream = await Promise.race([
+        pending,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('voice-timeout')), VOICE_PERMISSION_MS);
+        })
+      ]);
+      clearTimeout(timer);
+      if (token !== voiceTokenRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
+      startMicLevel(stream);
       const rec = new MediaRecorder(stream);
       const chunks = [];
       rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
       rec.onstop = async () => {
         stream.getTracks().forEach(track => track.stop());
+        stopMicLevel();
         setListening(false);
         const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
         const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -802,7 +857,15 @@ export default function App() {
       recorderRef.current = rec;
       rec.start();
       setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, VOICE_MAX_MS);
-    } catch {
+    } catch (e) {
+      clearTimeout(timer);
+      if (token !== voiceTokenRef.current) return;
+      if (e?.message === 'voice-timeout') {
+        voiceTokenRef.current += 1;
+        setListening(false);
+        showToast(tr('El micrófono no respondió', 'The microphone did not respond'));
+        return;
+      }
       startWebSpeech();
     }
   };
@@ -812,7 +875,7 @@ export default function App() {
   // ── Render panel ──
   const renderPanel = () => {
     switch (panel) {
-      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!String(aiConfig.api_key || '').trim()} lang={lang} face={<AssistantFace mood={faceMood} size={30} />} memory={memory} onForget={() => setName('')} />;
+      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!String(aiConfig.api_key || '').trim()} lang={lang} face={<AssistantFace mood={faceMood} size={56} />} memory={memory} onForget={() => setName('')} />;
       case 'musica':    return <MusicaPanel media={media} onControl={controlMedia} lang={lang} />;
       case 'sistema':   return <SistemaPanel stats={stats} lang={lang} />;
       case 'agenda':    return <AgendaPanel now={now} upcomingEvents={upcomingEvents} onAddLocalEvent={handleAddLocalEvent} onDeleteLocalEvent={deleteLocalEvent} lang={lang} />;
@@ -917,15 +980,40 @@ export default function App() {
                 <motion.button
                   key={id} layout
                   whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
-                  className={'tile ' + (panel === id ? 'active ' : '') + (id === 'sistema' && systemHot ? 'alert' : '')}
+                  className={'tile ' + (panel === id ? 'active ' : '') + (id === 'sistema' && systemHot ? 'alert ' : '')
+                    + (compact.includes(id) ? 'compact ' : '')
+                    + (dragId === id ? 'dragging ' : '')
+                    + (dropTarget?.id === id ? (dropTarget.after ? 'drop-after' : 'drop-before') : '')}
                   data-widget={id} draggable
                   title={`${name} · Ctrl+${idx + 1}`}
                   aria-label={name}
                   aria-pressed={panel === id}
-                  aria-keyshortcuts={`Control+${idx + 1}`}
-                  onDragStart={() => dragRef.current = id}
-                  onDragOver={e => e.preventDefault()}
-                  onDrop={e => drop(e, id)}
+                  aria-keyshortcuts={`Control+${idx + 1} Control+ArrowLeft Control+ArrowRight`}
+                  onDragStart={e => {
+                    setDragId(id);
+                    try {
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', id);
+                    } catch {}
+                  }}
+                  onDragEnd={() => { setDragId(null); setDropTarget(null); }}
+                  onDragOver={e => {
+                    e.preventDefault();
+                    if (!dragId || dragId === id) return;
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setDropTarget({ id, after: e.clientX > r.left + r.width / 2 });
+                  }}
+                  onDragLeave={e => {
+                    if (e.currentTarget.contains(e.relatedTarget)) return;
+                    setDropTarget(d => (d?.id === id ? null : d));
+                  }}
+                  onDrop={e => {
+                    e.preventDefault();
+                    const target = dropTarget;
+                    setDragId(null);
+                    setDropTarget(null);
+                    moveWidget(dragId, target?.id || id, target?.after || false);
+                  }}
                   onClick={() => setPanel(panel === id ? null : id)}
                   onMouseEnter={() => { if (id === 'asistente') setHoverTip(greeting(nextEvent, tasks)); }}
                   onMouseLeave={() => setHoverTip('')}
@@ -995,14 +1083,26 @@ export default function App() {
               <div className="picker-grid">
                 {Object.entries(MODULES).map(([id, m]) => {
                   const active = widgets.includes(id);
+                  const isCompact = compact.includes(id);
                   const Icon = m.icon;
                   return (
-                    <label key={id} className={'module-card ' + (active ? 'active' : '')}>
-                      <input type="checkbox" checked={active}
-                        onChange={() => setWidgets(ws => ws.includes(id) ? ws.filter(x => x !== id) : [...ws, id])} />
-                      <span className="module-glyph"><Icon size={22} /></span>
-                      <span className="module-copy"><strong>{lang === 'en' ? m.en : m.label}</strong><small>{lang === 'en' ? m.descEn : m.desc}</small></span>
-                    </label>
+                    <div key={id} className={'module-card ' + (active ? 'active' : '')}>
+                      <label className="module-toggle">
+                        <input type="checkbox" checked={active}
+                          onChange={() => setWidgets(ws => ws.includes(id) ? ws.filter(x => x !== id) : [...ws, id])} />
+                        <span className="module-glyph"><Icon size={22} /></span>
+                        <span className="module-copy"><strong>{lang === 'en' ? m.en : m.label}</strong><small>{lang === 'en' ? m.descEn : m.desc}</small></span>
+                      </label>
+                      {active && (
+                        <button type="button" className={'module-compact' + (isCompact ? ' on' : '')}
+                          aria-pressed={isCompact}
+                          aria-label={isCompact ? tr('Mostrar icono y texto', 'Show icon and text') : tr('Mostrar solo el icono', 'Show only the icon')}
+                          title={isCompact ? tr('Mostrar icono y texto', 'Show icon and text') : tr('Mostrar solo el icono', 'Show only the icon')}
+                          onClick={() => toggleCompact(id)}>
+                          {isCompact ? <Type size={13} /> : <Square size={13} />}
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>

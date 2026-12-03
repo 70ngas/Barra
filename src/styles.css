@@ -15,6 +15,13 @@
   --bar: rgba(255, 255, 255, 0.09);
   --shadow-dock: 0 20px 48px -10px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
   --shadow-panel: 0 24px 60px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 0 rgba(255, 255, 255, 0.15);
+  --face-bg: #101a2c;
+  --face-ring: rgba(96, 165, 250, 0.45);
+  --face-sclera: #f8fafc;
+  --face-iris: #60a5fa;
+  --face-pupil: #0b1220;
+  --face-line: #cbd5e1;
+  --face-mouth: #60a5fa;
 }
 
 .light {
@@ -34,6 +41,13 @@
   --bar: rgba(15, 23, 42, 0.08);
   --shadow-dock: 0 20px 48px -10px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08), inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
   --shadow-panel: 0 24px 60px -12px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.1), inset 0 1px 0 0 rgba(255, 255, 255, 0.95);
+  --face-bg: #e8f1ff;
+  --face-ring: rgba(37, 99, 235, 0.35);
+  --face-sclera: #ffffff;
+  --face-iris: #2563eb;
+  --face-pupil: #0f172a;
+  --face-line: #334155;
+  --face-mouth: #2563eb;
 }
 
 * {
@@ -170,12 +184,42 @@ body {
   box-shadow: 0 0 16px -2px var(--accent-glow);
 }
 
+/* Reordenar módulos */
+.tile[draggable="true"] { cursor: grab; }
+.tile[draggable="true"]:active { cursor: grabbing; }
+.tile.dragging { opacity: 0.45; }
+
+.tile.drop-before::after,
+.tile.drop-after::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.tile.drop-before::after { left: -4px; }
+.tile.drop-after::after { right: -4px; }
+
 .tile.icon {
   width: var(--th);
   padding: 0;
   justify-content: center;
   flex-shrink: 0;
 }
+
+/* Módulo compacto: solo el icono */
+.tile.compact {
+  width: var(--th);
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+
+.tile.compact .lines { display: none; }
 
 .tile.icon.listening {
   background: rgba(239, 68, 68, 0.2);
@@ -408,6 +452,79 @@ h3 {
   border: 1px solid rgba(96, 165, 250, 0.25);
   border-radius: 99px;
   padding: 2px 8px;
+}
+
+/* ── Cara de Wen ───────────────────────────────────────────── */
+.face {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+  filter: drop-shadow(0 0 5px rgba(96, 165, 250, 0.12));
+  transition: filter 0.45s ease;
+}
+
+.face.mood-thinking { filter: drop-shadow(0 0 8px rgba(96, 165, 250, 0.35)); }
+.face.mood-listening { filter: drop-shadow(0 0 9px rgba(239, 68, 68, 0.32)); }
+.face.mood-alert { filter: drop-shadow(0 0 9px rgba(251, 191, 36, 0.32)); }
+.face.mood-happy { filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.26)); }
+
+.face-bg {
+  fill: var(--face-bg);
+  stroke: var(--face-ring);
+  stroke-width: 0.7;
+  transition: stroke 0.4s ease;
+}
+
+.face-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: face-breathe 5s ease-in-out infinite;
+}
+
+@keyframes face-breathe {
+  0%, 100% { transform: scale(1) translateY(0); }
+  50% { transform: scale(1.015) translateY(-0.4px); }
+}
+
+.face-tilt {
+  transform-box: fill-box;
+  transform-origin: 50% 62%;
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.face-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.09s ease-out;
+}
+
+.face-eye.blink { transform: scaleY(0.06); }
+
+.face-sclera { fill: var(--face-sclera); }
+.face-iris-color { fill: var(--face-iris); }
+.face-pupil { fill: var(--face-pupil); }
+.face-glint { fill: #ffffff; opacity: 0.9; }
+
+.face-brow {
+  fill: none;
+  stroke: var(--face-line);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.face-mouth {
+  fill: none;
+  stroke: var(--face-line);
+  stroke-linecap: round;
+}
+
+.face-mouth-open { fill: var(--face-mouth); }
+
+@media (prefers-reduced-motion: reduce) {
+  .face-breathe { animation: none; }
+  .face-eye { transition: none; }
+  .face-tilt { transition: none; }
 }
 
 /* Chat Assistant Panel */
@@ -869,8 +986,45 @@ body.light .panel textarea:focus {
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--tile);
+  cursor: default;
+  transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.module-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.module-compact {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
   transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.module-compact:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.module-compact.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--active-bg);
 }
 
 .module-card:hover {

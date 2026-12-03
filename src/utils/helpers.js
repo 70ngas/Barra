@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { sendNotification, cancel, Schedule } from '@tauri-apps/plugin-notification';
+import { sendNotification, cancel } from '@tauri-apps/plugin-notification';
 
 export const days = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 export const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -48,19 +48,47 @@ export const notifyNow = async (title, body) => {
   } catch {}
 };
 
-export const scheduleNotice = async (key, when, title, body) => {
-  const at = new Date(new Date(when).getTime() - 60 * 60 * 1000);
-  if (isNaN(at) || at.getTime() <= Date.now()) return;
-  if (load('notices', []).includes(key)) return;
-  try {
-    await sendNotification({ id: notifId(key), title, body, schedule: Schedule.at(at) });
-    const latest = load('notices', []);
-    if (!latest.includes(key)) save('notices', [...latest, key]);
-  } catch {}
+/**
+ * Avisos programados.
+ *
+ * El plugin de notificaciones solo implementa `Schedule` en móvil; en escritorio
+ * ignora la programación y muestra el aviso al instante. Por eso guardamos los
+ * avisos pendientes y los disparamos nosotros con `runDueNotices`.
+ */
+const PENDING = 'notices_pending';
+
+export const scheduleNotice = (key, when, title, body) => {
+  const eventAt = new Date(when).getTime();
+  const at = eventAt - 60 * 60 * 1000;
+  if (isNaN(eventAt) || at <= Date.now()) return;
+  const pending = load(PENDING, []);
+  const list = Array.isArray(pending) ? pending : [];
+  if (list.some(n => n && n.key === key)) return;
+  save(PENDING, [...list, { key, at, until: eventAt, title, body }]);
+};
+
+/** Separa los avisos que toca mostrar ahora de los que siguen pendientes. */
+export const dueNotices = (pending, nowMs) => {
+  const list = Array.isArray(pending) ? pending.filter(Boolean) : [];
+  const due = list.filter(n => n.at <= nowMs && nowMs <= (n.until ?? Infinity));
+  const rest = list.filter(n => !(n.at <= nowMs) && !(nowMs > (n.until ?? Infinity)));
+  return { due, rest };
+};
+
+/** Dispara los avisos vencidos y descarta los que ya no tienen sentido. */
+export const runDueNotices = () => {
+  const pending = load(PENDING, []);
+  if (!Array.isArray(pending) || !pending.length) return 0;
+  const { due, rest } = dueNotices(pending, Date.now());
+  if (rest.length !== pending.length) save(PENDING, rest);
+  due.forEach(n => notifyNow(n.title, n.body));
+  return due.length;
 };
 
 export const clearNotice = key => {
   cancel(notifId(key)).catch(() => {});
+  const pending = load(PENDING, []);
+  save(PENDING, (Array.isArray(pending) ? pending : []).filter(n => n && n.key !== key));
   save('notices', load('notices', []).filter(k => k !== key));
 };
 
@@ -71,6 +99,53 @@ export const clearNotice = key => {
  */
 let voiceAudio = null;
 let voiceUrl = null;
+
+/* Nivel del micrófono mientras Wen escucha (0–1). */
+let micCtx = null;
+let micAnalyser = null;
+let micSource = null;
+let micData = null;
+
+export function getMicLevel() {
+  if (!micAnalyser || !micData) return 0;
+  try {
+    micAnalyser.getByteTimeDomainData(micData);
+    let sum = 0;
+    for (let i = 0; i < micData.length; i++) {
+      const v = (micData[i] - 128) / 128;
+      sum += v * v;
+    }
+    return Math.min(1, Math.sqrt(sum / micData.length) * 3.4);
+  } catch {
+    return 0;
+  }
+}
+
+/** Enlaza el nivel del micrófono al stream de grabación. */
+export function startMicLevel(stream) {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx || !stream) return;
+    if (!micCtx) {
+      micCtx = new Ctx();
+      micAnalyser = micCtx.createAnalyser();
+      micAnalyser.fftSize = 512;
+      micAnalyser.smoothingTimeConstant = 0.6;
+      micData = new Uint8Array(micAnalyser.fftSize);
+    }
+    if (micCtx.state === 'suspended') micCtx.resume().catch(() => {});
+    if (micSource) micSource.disconnect();
+    micSource = micCtx.createMediaStreamSource(stream);
+    // Sin conexión a destination: solo medimos, no reproducimos el micro.
+    micSource.connect(micAnalyser);
+  } catch {}
+}
+
+export function stopMicLevel() {
+  try { if (micSource) micSource.disconnect(); } catch {}
+  micSource = null;
+  if (micData) micData.fill(128);
+}
 
 function base64ToBlob(b64, mime) {
   const bin = atob(b64);
