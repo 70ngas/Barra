@@ -30,45 +30,45 @@ export default function AjustesForm({
 
   return (
     <>
-      <h3><Settings size={18} color="var(--accent)" /> {L('settingsTitle')}</h3>
+      <h2><Settings size={18} color="var(--accent)" /> {L('settingsTitle')}</h2>
       <div className="sub">{en ? 'Behavior, appearance and services' : 'Comportamiento, apariencia y servicios'}</div>
 
       <p><strong>{L('language')}</strong></p>
-      <select value={lang} onChange={e => setLang(e.target.value)}>
+      <select aria-label={L('language')} value={lang} onChange={e => setLang(e.target.value)}>
         {LANGS.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
       </select>
 
       <p><strong>{L('position')}</strong></p>
       <div className="grid">
-        <button className={'opt ' + (edge === 'top' ? 'sel' : '')} onClick={() => setEdge('top')}>{L('top')}</button>
-        <button className={'opt ' + (edge === 'bottom' ? 'sel' : '')} onClick={() => setEdge('bottom')}>{L('bottom')}</button>
+        <button aria-pressed={edge === 'top'} className={'opt ' + (edge === 'top' ? 'sel' : '')} onClick={() => setEdge('top')}>{L('top')}</button>
+        <button aria-pressed={edge === 'bottom'} className={'opt ' + (edge === 'bottom' ? 'sel' : '')} onClick={() => setEdge('bottom')}>{L('bottom')}</button>
       </div>
 
       <p><strong>{L('size')}</strong></p>
       <div className="grid">
         {[['s', L('small')], ['m', L('medium')], ['l', L('large')]].map(([v, label]) => (
-          <button key={v} className={'opt ' + (size === v ? 'sel' : '')} onClick={() => setSize(v)}>{label}</button>
+          <button key={v} aria-pressed={size === v} className={'opt ' + (size === v ? 'sel' : '')} onClick={() => setSize(v)}>{label}</button>
         ))}
       </div>
 
       <p><strong>{L('theme')}</strong></p>
       <div className="grid">
-        <button className={'opt ' + (theme === 'dark' ? 'sel' : '')} onClick={() => setTheme('dark')}>{L('dark')}</button>
-        <button className={'opt ' + (theme === 'light' ? 'sel' : '')} onClick={() => setTheme('light')}>{L('light')}</button>
+        <button aria-pressed={theme === 'dark'} className={'opt ' + (theme === 'dark' ? 'sel' : '')} onClick={() => setTheme('dark')}>{L('dark')}</button>
+        <button aria-pressed={theme === 'light'} className={'opt ' + (theme === 'light' ? 'sel' : '')} onClick={() => setTheme('light')}>{L('light')}</button>
       </div>
 
       <p><strong>{en ? 'Window behavior' : 'Comportamiento de la ventana'}</strong></p>
       <div className="grid">
-        <button className={'opt ' + (alwaysOnTop ? 'sel' : '')} onClick={() => setAlwaysOnTop(v => !v)}>
-          {alwaysOnTop ? '📌 ' : ''}{en ? 'Always on top' : 'Siempre visible'}
+        <button aria-pressed={alwaysOnTop} className={'opt ' + (alwaysOnTop ? 'sel' : '')} onClick={() => setAlwaysOnTop(v => !v)}>
+          <span aria-hidden="true">{alwaysOnTop ? '📌 ' : ''}</span>{en ? 'Always on top' : 'Siempre visible'}
         </button>
-        <button className={'opt ' + (autoHide ? 'sel' : '')} onClick={() => setAutoHide(v => !v)}>
-          {autoHide ? '👁 ' : ''}{en ? 'Auto-hide' : 'Auto-ocultar'}
+        <button aria-pressed={autoHide} className={'opt ' + (autoHide ? 'sel' : '')} onClick={() => setAutoHide(v => !v)}>
+          <span aria-hidden="true">{autoHide ? '👁 ' : ''}</span>{en ? 'Auto-hide' : 'Auto-ocultar'}
         </button>
       </div>
 
       <p><strong>{L('monitor')}</strong></p>
-      <select value={monitorIndex} onChange={e => setMonitorIndex(Number(e.target.value))}>
+      <select aria-label={L('monitor')} value={monitorIndex} onChange={e => setMonitorIndex(Number(e.target.value))}>
         <option value={-1}>{L('autoMonitor')}</option>
         {(monitors || []).map(m => <option key={m.id} value={m.id}>{m.name}{m.primary ? ` (${L('primary')})` : ''} · {m.width}×{m.height}</option>)}
       </select>
@@ -86,8 +86,8 @@ export default function AjustesForm({
 
       <p><strong>{L('start')}</strong></p>
       <div className="grid">
-        <button className={'opt ' + (autostart ? 'sel' : '')} onClick={() => setAutostart(v => !v)}>
-          {autostart ? '✓ ' : ''}{L('startWithWindows')}
+        <button aria-pressed={autostart} className={'opt ' + (autostart ? 'sel' : '')} onClick={() => setAutostart(v => !v)}>
+          <span aria-hidden="true">{autostart ? '✓ ' : ''}</span>{L('startWithWindows')}
         </button>
       </div>
 
@@ -96,11 +96,11 @@ export default function AjustesForm({
 
       <p><strong>{L('automations')}</strong></p>
       <div className="grid">
-        <button className={'opt ' + (meetingMode ? 'sel' : '')} onClick={() => setMeetingMode(v => !v)}>
-          {meetingMode ? '✓ ' : ''}{L('meetingMode')}
+        <button aria-pressed={meetingMode} className={'opt ' + (meetingMode ? 'sel' : '')} onClick={() => setMeetingMode(v => !v)}>
+          <span aria-hidden="true">{meetingMode ? '✓ ' : ''}</span>{L('meetingMode')}
         </button>
-        <button className={'opt ' + (systemAlerts ? 'sel' : '')} onClick={() => setSystemAlerts(v => !v)}>
-          {systemAlerts ? '✓ ' : ''}{L('systemAlerts')}
+        <button aria-pressed={systemAlerts} className={'opt ' + (systemAlerts ? 'sel' : '')} onClick={() => setSystemAlerts(v => !v)}>
+          <span aria-hidden="true">{systemAlerts ? '✓ ' : ''}</span>{L('systemAlerts')}
         </button>
       </div>
       <div className="aihint">
@@ -130,14 +130,14 @@ export default function AjustesForm({
       <input type="text" placeholder={L('baseUrl')} value={aiConfig.base_url} onChange={e => setAiConfig(c => ({ ...c, base_url: e.target.value }))} />
       <div className="aihint">{L('models')}</div>
       <div className="foot"><button onClick={onSaveAi}>{L('saveAi')}</button></div>
-      {aiModelsError && <div className="aihint" style={{ color: '#f87171' }}>{L('error')}: {aiModelsError}</div>}
-      <select value={aiConfig.model} onChange={e => setAiConfig(c => ({ ...c, model: e.target.value }))}>
+      {aiModelsError && <div className="aihint" role="alert" style={{ color: 'var(--danger)' }}><span aria-hidden="true">⚠ </span>{L('error')}: {aiModelsError}</div>}
+      <select aria-label={L('models')} value={aiConfig.model} onChange={e => setAiConfig(c => ({ ...c, model: e.target.value }))}>
         <option value="">— {en ? 'choose model' : 'elegir modelo'} —</option>
         {(aiModels || []).map(m => <option key={m} value={m}>{m}</option>)}
         {aiConfig.model && !(aiModels || []).includes(aiConfig.model) && <option value={aiConfig.model}>{aiConfig.model} ({en ? 'current' : 'actual'})</option>}
       </select>
       <div className="aihint">{L('sttModels')} ({sttModels.length})</div>
-      <select value={aiConfig.stt_model} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))}>
+      <select aria-label={L('sttModels')} value={aiConfig.stt_model} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))}>
         <option value="">— {en ? 'choose voice model' : 'elegir modelo de voz'} —</option>
         {sttModels.map(m => <option key={m} value={m}>{m}</option>)}
         {aiConfig.stt_model && !sttModels.includes(aiConfig.stt_model) && <option value={aiConfig.stt_model}>{aiConfig.stt_model} ({en ? 'current' : 'actual'})</option>}
@@ -146,8 +146,26 @@ export default function AjustesForm({
       <div className="aihint">{en ? 'Voice provider (leave blank to use the same as chat)' : 'Proveedor de voz (vacío = el mismo del chat)'}</div>
       <input type="text" placeholder="https://api.openai.com/v1" value={aiConfig.stt_base_url || ''} onChange={e => setAiConfig(c => ({ ...c, stt_base_url: e.target.value }))} />
       <input type="password" placeholder={en ? 'Voice API key (optional)' : 'Clave API de voz (opcional)'} value={aiConfig.stt_api_key || ''} onChange={e => setAiConfig(c => ({ ...c, stt_api_key: e.target.value }))} />
+      <p><strong>{en ? "Wen's voice" : 'La voz de Wen'}</strong></p>
+      <div className="aihint">{en ? 'Voice and rhythm for spoken replies' : 'Voz y ritmo de las respuestas habladas'}</div>
+      <select aria-label={en ? 'Voice' : 'Voz'} value={aiConfig.tts_voice || 'es-ES-XimenaNeural'} onChange={e => setAiConfig(c => ({ ...c, tts_voice: e.target.value }))}>
+        <option value="es-ES-XimenaNeural">Ximena · natural</option>
+        <option value="es-ES-ElviraNeural">Elvira · cálida</option>
+        <option value="es-ES-AlvaroNeural">Álvaro · grave</option>
+      </select>
+      <select aria-label={en ? 'Speech rate' : 'Ritmo de la voz'} value={aiConfig.tts_rate || '-8%'} onChange={e => setAiConfig(c => ({ ...c, tts_rate: e.target.value }))}>
+        <option value="-15%">{en ? 'Calm' : 'Tranquilo'}</option>
+        <option value="-8%">{en ? 'Natural' : 'Natural'}</option>
+        <option value="+0%">{en ? 'Normal' : 'Normal'}</option>
+        <option value="+10%">{en ? 'Brisk' : 'Ágil'}</option>
+      </select>
+      <select aria-label={en ? 'Voice pitch' : 'Tono de la voz'} value={aiConfig.tts_pitch || '+0Hz'} onChange={e => setAiConfig(c => ({ ...c, tts_pitch: e.target.value }))}>
+        <option value="-3Hz">{en ? 'Lower' : 'Más grave'}</option>
+        <option value="+0Hz">{en ? 'Natural' : 'Natural'}</option>
+        <option value="+3Hz">{en ? 'Brighter' : 'Más clara'}</option>
+      </select>
       <div className="aihint">{L('sttLanguage')}</div>
-      <select value={aiConfig.language} onChange={e => setAiConfig(c => ({ ...c, language: e.target.value }))}>
+      <select aria-label={L('sttLanguage')} value={aiConfig.language} onChange={e => setAiConfig(c => ({ ...c, language: e.target.value }))}>
         <option value="es">Español (es)</option>
         <option value="en">English (en)</option>
         <option value="fr">Français (fr)</option>

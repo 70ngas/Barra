@@ -22,9 +22,9 @@ export default function CalendarioPanel({ now, lang }) {
 
   return (
     <>
-      <h3>
+      <h2>
         <Calendar size={18} color="var(--accent)" /> {en ? 'Calendar' : 'Calendario'}
-      </h3>
+      </h2>
       <div className="sub">
         {monthLabel}
       </div>

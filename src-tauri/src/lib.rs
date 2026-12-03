@@ -26,6 +26,9 @@ pub struct AiConfig {
     pub stt_base_url: String,
     pub stt_api_key: String,
     pub language: String,
+    pub tts_voice: String,
+    pub tts_rate: String,
+    pub tts_pitch: String,
 }
 
 impl Default for AiConfig {
@@ -38,6 +41,9 @@ impl Default for AiConfig {
             stt_base_url: String::new(),
             stt_api_key: String::new(),
             language: "es".into(),
+            tts_voice: "es-ES-XimenaNeural".into(),
+            tts_rate: "-8%".into(),
+            tts_pitch: "+0Hz".into(),
         }
     }
 }
@@ -48,22 +54,32 @@ fn config_path() -> PathBuf {
     PathBuf::from(base).join("barra").join("ai.json")
 }
 
-#[tauri::command]
-fn load_ai_config() -> AiConfig {
-    std::fs::read_to_string(config_path())
-        .ok()
-        .and_then(|s| serde_json::from_str::<AiConfig>(&s).ok())
-        .unwrap_or_default()
-}
-
-#[tauri::command]
-fn save_ai_config(config: AiConfig) -> Result<(), String> {
+fn write_ai_config(config: &AiConfig) -> Result<(), String> {
     let path = config_path();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
     std::fs::write(path, json).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn load_ai_config() -> AiConfig {
+    let mut cfg = std::fs::read_to_string(config_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<AiConfig>(&s).ok())
+        .unwrap_or_default();
+    let defaults = AiConfig::default();
+    if cfg.tts_voice.trim().is_empty() { cfg.tts_voice = defaults.tts_voice; }
+    if cfg.tts_rate.trim().is_empty() { cfg.tts_rate = defaults.tts_rate; }
+    if cfg.tts_pitch.trim().is_empty() { cfg.tts_pitch = defaults.tts_pitch; }
+    let _ = write_ai_config(&cfg);
+    cfg
+}
+
+#[tauri::command]
+fn save_ai_config(config: AiConfig) -> Result<(), String> {
+    write_ai_config(&config)
 }
 
 #[tauri::command]
@@ -91,12 +107,12 @@ async fn ask_ai(prompt: String, context: String, mode: String, lang: Option<Stri
         _ => {
             if lang.as_deref() == Some("en") {
                 format!(
-                    "Your name is Wen and you are the Barra assistant. Be brief and useful. Always answer in English, in at most 4 sentences. If asked your name, say Wen; if asked about the model, say it may change depending on the configuration, without making up figures. Local user data:\n{}",
+                    "Your name is Wen and you are Barra's assistant. Be brief and useful. Always answer in English, in at most 4 sentences. If asked your name, say Wen; if asked about the model, say it may change depending on the configuration, without making up figures. Local user data:\n{}",
                     context
                 )
             } else {
                 format!(
-                    "Te llamas Wen y eres el asistente de Barra. Eres breve y útil. Responde siempre en español, en máximo 4 frases. Si te preguntan cómo te llamas, di Wen; si preguntan por el modelo, di que puede cambiar según la configuración, sin inventar cifras. Datos locales del usuario:\n{}",
+                    "Te llamas Wen y eres la asistente de Barra. Eres breve y útil. Responde siempre en español, en máximo 4 frases. Si te preguntan cómo te llamas, di Wen; si preguntan por el modelo, di que puede cambiar según la configuración, sin inventar cifras. Datos locales del usuario:\n{}",
                     context
                 )
             }

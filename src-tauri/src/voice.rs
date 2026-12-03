@@ -212,17 +212,34 @@ fn synth_to_mp3(text: &str) -> Result<std::path::PathBuf, String> {
     let mp3 = dir.join(format!("barra-voice-{}.mp3", stamp));
     std::fs::write(&txt, spoken.as_bytes()).map_err(|e| e.to_string())?;
 
+    let cfg = crate::load_ai_config();
+    let voice = if cfg.tts_voice.trim().is_empty() {
+        "es-ES-XimenaNeural".to_string()
+    } else {
+        cfg.tts_voice.trim().to_string()
+    };
+    let rate = if cfg.tts_rate.trim().is_empty() {
+        "-8%".to_string()
+    } else {
+        cfg.tts_rate.trim().to_string()
+    };
+    let pitch = if cfg.tts_pitch.trim().is_empty() {
+        "+0Hz".to_string()
+    } else {
+        cfg.tts_pitch.trim().to_string()
+    };
+    let txt_s = txt.to_str().ok_or("ruta de texto no válida")?;
+    let mp3_s = mp3.to_str().ok_or("ruta de audio no válida")?;
+    let rate_arg = format!("--rate={}", rate);
+    let pitch_arg = format!("--pitch={}", pitch);
     let generated = Command::new("python")
         .args([
-            "-m",
-            "edge_tts",
-            "--voice",
-            "es-ES-ElviraNeural",
-            "--rate=+10%",
-            "-f",
-            txt.to_str().ok_or("ruta de texto no válida")?,
-            "--write-media",
-            mp3.to_str().ok_or("ruta de audio no válida")?,
+            "-m", "edge_tts", "--voice", voice.as_str(),
+            rate_arg.as_str(),
+            pitch_arg.as_str(),
+            "--volume=+0%",
+            "-f", txt_s,
+            "--write-media", mp3_s,
             "--no-progress",
         ])
         .status()

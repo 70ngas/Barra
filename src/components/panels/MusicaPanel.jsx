@@ -6,10 +6,10 @@ export default function MusicaPanel({ media, onControl, lang }) {
   const playLabel = media?.is_playing ? (en ? 'Pause' : 'Pausar') : (en ? 'Play' : 'Reproducir');
   return (
     <>
-      <h3>
+      <h2>
         <Music size={18} color="var(--accent)" /> {en ? 'Media' : 'Multimedia'}
         {media?.app_name && <span className="badge">{media.app_name}</span>}
-      </h3>
+      </h2>
       <div className="sub">{en ? 'Global playback control on Windows' : 'Control global de reproducción en Windows'}</div>
       {!media ? (
         <div className="media-empty">

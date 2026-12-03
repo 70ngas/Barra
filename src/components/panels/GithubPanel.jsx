@@ -8,9 +8,9 @@ export default function GithubPanel({ user, setUser, events, recent, error, labe
 
   return (
     <>
-      <h3>
+      <h2>
         <GitBranch size={18} color="var(--accent)" /> GitHub {user && <span className="badge">{user}</span>}
-      </h3>
+      </h2>
       <div className="sub">
         {en ? 'Public activity' : 'Actividad pública'} · {recent.length} {en ? 'events in 24 h' : 'eventos en 24 h'}
       </div>

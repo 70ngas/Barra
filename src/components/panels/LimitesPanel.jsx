@@ -9,9 +9,9 @@ export default function LimitesPanel({ limits, error, lang }) {
 
   return (
     <>
-      <h3>
+      <h2>
         <Gauge size={18} color="var(--accent)" /> {L('limits')} <span className="badge">API</span>
-      </h3>
+      </h2>
       <div className="sub">{en ? 'Real limits of your API key' : 'Límites reales de tu clave API'}</div>
       {error && <div className="sub">{error}</div>}
       {!error && !limits && <div className="sub">{L('loading')}</div>}

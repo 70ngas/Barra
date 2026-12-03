@@ -11,10 +11,10 @@ export default function PomodoroPanel({ pomo, onStart, onPause, onReset, onMode,
 
   return (
     <>
-      <h3>
+      <h2>
         <Timer size={18} color="var(--accent)" /> {L('focus')}{' '}
         <span className="badge">{pomo.mode === 'focus' ? 'Pomodoro' : (en ? 'Break' : 'Descanso')}</span>
-      </h3>
+      </h2>
       <div className="sub">{en ? '25 min focus · 5 min break' : '25 min de enfoque · 5 min de descanso'}</div>
       <div className="pomo-time">{fmtTime(pomo.remaining)}</div>
       <div className="meter">

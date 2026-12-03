@@ -15,7 +15,7 @@ export default function AssistantFace({ mood = 'idle', size = 22 }) {
   const [blink, setBlink] = useState(false);
 
   const detailed = size >= 40;
-  const tilt = mood === 'thinking' ? -5 : mood === 'listening' ? 4 : mood === 'happy' ? -2 : 0;
+  const tilt = mood === 'thinking' ? -5 : mood === 'listening' ? 4 : mood === 'talking' ? 2 : mood === 'happy' ? -2 : 0;
 
   // Parpadeo irregular, con doble parpadeo ocasional.
   useEffect(() => {
@@ -67,6 +67,7 @@ export default function AssistantFace({ mood = 'idle', size = 22 }) {
     let sy = 0;
     let tx = 0;
     let ty = 0;
+    const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     const setGaze = (x, y) => {
       const t = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
@@ -94,11 +95,23 @@ export default function AssistantFace({ mood = 'idle', size = 22 }) {
       ty += (wantY - ty) * k;
       setGaze(tx, ty);
 
-      if (mood === 'listening' && mouthRef.current) {
-        const level = getMicLevel();
-        const wave = 0.5 + Math.sin(t / 130) * 0.35;
-        const v = level > 0.03 ? level : wave;
-        mouthRef.current.setAttribute('ry', (1.2 + v * 3.4).toFixed(2));
+      if (mouthRef.current && (mood === 'listening' || mood === 'talking')) {
+        if (reduceMotion) {
+          mouthRef.current.setAttribute('ry', '1.6');
+          mouthRef.current.setAttribute('rx', '3');
+        } else if (mood === 'listening') {
+          const level = getMicLevel();
+          const wave = 0.5 + Math.sin(t / 130) * 0.35;
+          const v = level > 0.03 ? level : wave;
+          mouthRef.current.setAttribute('ry', (1.2 + v * 3.4).toFixed(2));
+        } else {
+          const secs = t / 1000;
+          const beat = 0.5 + 0.5 * Math.sin(secs * 15);
+          const cadence = 0.5 + 0.5 * Math.sin(secs * 6.3);
+          const v = 0.2 + beat * 0.5 + cadence * 0.3;
+          mouthRef.current.setAttribute('ry', (1.1 + v * 3.2).toFixed(2));
+          mouthRef.current.setAttribute('rx', (2.9 + v * 0.5).toFixed(2));
+        }
       }
 
       raf = requestAnimationFrame(loop);
@@ -114,9 +127,11 @@ export default function AssistantFace({ mood = 'idle', size = 22 }) {
       ? { l: 'M8.9 8.5 L13.6 8.1', r: 'M18.4 9.7 L23.1 10.3' }
       : mood === 'alert'
         ? { l: 'M8.9 10 L13.6 8.4', r: 'M18.4 8.4 L23.1 10' }
-        : mood === 'listening'
-          ? { l: 'M8.9 8.9 Q11.2 7.4 13.6 8.7', r: 'M18.4 8.7 Q20.8 7.4 23.1 8.9' }
-          : { l: 'M8.9 9.4 Q11.2 8.3 13.6 9.2', r: 'M18.4 9.2 Q20.8 8.3 23.1 9.4' };
+        : mood === 'talking'
+          ? { l: 'M8.9 8.8 Q11.2 7.2 13.6 8.6', r: 'M18.4 8.6 Q20.8 7.2 23.1 8.8' }
+          : mood === 'listening'
+            ? { l: 'M8.9 8.9 Q11.2 7.4 13.6 8.7', r: 'M18.4 8.7 Q20.8 7.4 23.1 8.9' }
+            : { l: 'M8.9 9.4 Q11.2 8.3 13.6 9.2', r: 'M18.4 9.2 Q20.8 8.3 23.1 9.4' };
 
   const eye = (cx, ref) => (
     <g className={'face-eye' + (blink ? ' blink' : '')}>
@@ -127,7 +142,9 @@ export default function AssistantFace({ mood = 'idle', size = 22 }) {
             <circle className="face-iris-color" cx={cx} cy="14.2" r="2.15" />
             <circle className="face-pupil" cx={cx} cy="14.2" r="0.95" />
             <circle className="face-glint" cx={cx - 0.65} cy="13.5" r="0.5" />
+            <circle className="face-glint face-glint-2" cx={cx + 0.75} cy="15" r="0.26" />
           </g>
+          <path className="face-lid" d={`M${cx - 3.6} 13.1 Q${cx} 10.5 ${cx + 3.6} 13.1`} />
         </>
       ) : (
         <g className="face-iris" ref={ref}>
@@ -139,9 +156,11 @@ export default function AssistantFace({ mood = 'idle', size = 22 }) {
 
   return (
     <svg ref={svgRef} className={'face mood-' + mood} width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      <circle className="face-aura" cx="16" cy="16" r="15.4" />
       <circle className="face-bg" cx="16" cy="16" r="15" />
       <g className="face-breathe">
         <g className="face-tilt" style={{ transform: `rotate(${tilt}deg)` }}>
+          {detailed && <circle className="face-sheen" cx="12.4" cy="11.8" r="10" />}
           {detailed && (
             <>
               <path className="face-brow" d={brow.l} />
@@ -150,6 +169,18 @@ export default function AssistantFace({ mood = 'idle', size = 22 }) {
           )}
           {eye(11.6, irisL)}
           {eye(20.4, irisR)}
+          {detailed && (mood === 'talking' || mood === 'happy') && (
+            <g className="face-cheeks" aria-hidden="true">
+              <circle className="face-cheek" cx="8.4" cy="19.4" r="1.9" />
+              <circle className="face-cheek" cx="23.6" cy="19.4" r="1.9" />
+            </g>
+          )}
+          {detailed && mood === 'talking' && (
+            <g className="face-waves" aria-hidden="true">
+              <path className="face-wave" d="M7.2 20.6 Q4.6 23 7.2 25.4" />
+              <path className="face-wave face-wave-2" d="M24.8 20.6 Q27.4 23 24.8 25.4" />
+            </g>
+          )}
           {mood === 'talking' || mood === 'listening' ? (
             <ellipse ref={mouthRef} className="face-mouth-open" cx="16" cy="23" rx="3" ry="1.6" />
           ) : mood === 'happy' ? (
