@@ -11,7 +11,7 @@ import { getLanguage, setLanguage, t } from './i18n/index.js';
 import {
   pad, fmtTime, norm, load, save, findApp,
   clockParts, eventInfo,
-  speakText, parseTaskTime, stripTaskTime,
+  speakText, onSpeechState, parseTaskTime, stripTaskTime,
   respond, taskLabel, notifyNow, weatherCityFrom,
   scheduleNotice, clearNotice, runDueNotices,
   startMicLevel, stopMicLevel
@@ -39,7 +39,7 @@ import PomodoroPanel from './components/panels/PomodoroPanel.jsx';
 import GithubPanel from './components/panels/GithubPanel.jsx';
 import LimitesPanel from './components/panels/LimitesPanel.jsx';
 import AjustesForm from './components/panels/AjustesForm.jsx';
-import AssistantFace from './components/AssistantFace.jsx';
+import WenAvatar from './components/WenAvatar.jsx';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -54,8 +54,8 @@ const askAi = (args, ms = 20000) => Promise.race([
 const VOICE_MAX_MS = 15000;
 const VOICE_PERMISSION_MS = 20000;
 const WELCOME = {
-  es: { role: 'bot', text: 'Hola, soy Wen. Puedo resumir tu día, agendar eventos, añadir tareas o controlar tu música.' },
-  en: { role: 'bot', text: "Hi, I'm Wen. I can summarize your day, schedule events, add tasks or control your music." }
+  es: { role: 'bot', text: 'Hola, soy Wen, tu asistente. Puedo resumir tu día, agendar eventos, añadir tareas o controlar tu música.' },
+  en: { role: 'bot', text: "Hi, I'm Wen, your assistant. I can summarize your day, schedule events, add tasks or control your music." }
 };
 const welcomeFor = lang => WELCOME[lang] || WELCOME.es;
 // Los saludos contextuales no se acumulan entre sesiones.
@@ -107,6 +107,7 @@ export default function App() {
   const [toast, setToast]     = useState('');
   const [now, setNow]         = useState(new Date());
   const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
 
   // ── Data ──
   const [chat, setChat]   = useState(() => withoutGreetings(load('chat', [welcomeFor(getLanguage())])));
@@ -122,7 +123,7 @@ export default function App() {
     if (!stored) return getLanguage() === 'en' ? NOTES_EN : NOTES_ES;
     return stored === NOTES_ES && getLanguage() === 'en' ? NOTES_EN : stored;
   });
-  const [aiConfig, setAiConfig] = useState({ api_key: '', base_url: '', model: '', stt_model: 'whisper-large-v3-turbo', language: 'es' });
+  const [aiConfig, setAiConfig] = useState({ api_key: '', base_url: '', model: '', stt_model: 'whisper-large-v3-turbo', language: 'es', tts_voice: 'es-ES-XimenaNeural', tts_rate: '-8%', tts_pitch: '+0Hz' });
   const [aiModels, setAiModels] = useState([]);
   const [aiModelsError, setAiModelsError] = useState('');
   const [appsList, setAppsList] = useState([]);
@@ -143,14 +144,7 @@ export default function App() {
   const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets, lang);
   const { memory, setName, remember, greeting } = useAssistantMemory(lang);
 
-  // Ánimo del compañero: reacciona a lo que está pasando
-  const nextStart = nextEvent?.start ? new Date(nextEvent.start).getTime() : null;
-  const soon = nextStart && nextStart - Date.now() < 15 * 60 * 1000;
-  const faceMood = listening ? 'listening'
-    : chat.some(m => m.typing) ? 'thinking'
-    : systemHot || soon ? 'alert'
-    : panel === 'asistente' ? 'happy'
-    : 'idle';
+
 
   // ── Refs ──
   const winRef      = useRef(null);
@@ -158,6 +152,9 @@ export default function App() {
   const srRef = useRef(null);
   const voiceRef = useRef(null);
   const voiceTokenRef = useRef(0);
+  const speechTokenRef = useRef(0);
+  const speakingSinceRef = useRef(0);
+  const speakingTimerRef = useRef(null);
   const speakRef    = useRef(false);
   const meetingKeyRef = useRef(null);
   const hotCountRef = useRef(0);
@@ -165,6 +162,8 @@ export default function App() {
   const hiddenRef   = useRef(false);
   const fsOnRef     = useRef(0);
   const fsOffRef    = useRef(0);
+  const dialogRef   = useRef(null);
+  const lastFocusRef = useRef(null);
 
   // ── Init ──
   useEffect(() => { invoke('load_ai_config').then(setAiConfig).catch(() => {}); }, []);
@@ -196,7 +195,20 @@ export default function App() {
   }, []);
   useEffect(() => { (async () => { try { if (!(await isPermissionGranted())) await requestPermission(); } catch {} })(); }, []);
   useEffect(() => { const h = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(h); }, []);
-
+  useEffect(() => {
+    const clear = () => { clearTimeout(speakingTimerRef.current); speakingTimerRef.current = null; };
+    const off = onSpeechState(on => {
+      clear();
+      if (on) {
+        speakingSinceRef.current = Date.now();
+        setSpeaking(true);
+        return;
+      }
+      const restante = Math.max(0, 4000 - (Date.now() - speakingSinceRef.current));
+      speakingTimerRef.current = setTimeout(() => setSpeaking(false), restante);
+    });
+    return () => { off(); clear(); };
+  }, []);
   // ── Persist ──
   useEffect(() => {
     setLanguage(lang);
@@ -359,7 +371,7 @@ export default function App() {
         const w = winRef.current;
         const { width, x, y: monitorY, bottom } = await getWindowDims();
         if (cancelled) return;
-        const height = panel ? 540 : (picker || settings) ? 680 : hoverTip ? 150 : 96;
+        const height = panel ? 540 : (picker || settings) ? 680 : hoverTip ? 150 : speaking ? 190 : 96;
         const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
         await w.setSize(new LogicalSize(width, height));
         await w.setPosition(new LogicalPosition(x, y));
@@ -368,7 +380,7 @@ export default function App() {
       }
     })();
     return () => { cancelled = true; };
-  }, [panel, picker, settings, hoverTip, edge, monitorIndex]);
+  }, [panel, picker, settings, hoverTip, speaking, edge, monitorIndex]);
 
   // ── Always on top: solo la alerta de sistema lo fuerza ──
   const effectiveAlwaysOnTop = systemHot ? true : alwaysOnTop;
@@ -409,7 +421,7 @@ export default function App() {
     const wrap = document.querySelector('.wrap');
     if (!wrap) return;
     const onLeave = () => {
-      if (panel || picker || settings) return;
+      if (panel || picker || settings || speaking) return;
       clearTimeout(hideTimerRef.current);
       hideTimerRef.current = setTimeout(async () => {
         try {
@@ -429,7 +441,7 @@ export default function App() {
       wrap.removeEventListener('mouseenter', showBar);
       clearTimeout(hideTimerRef.current);
     };
-  }, [autoHide, edge, panel, picker, settings, showBar]);
+  }, [autoHide, edge, panel, picker, settings, speaking, showBar]);
 
   // Con la barra oculta, detectar el cursor cerca del borde de la pantalla
   useEffect(() => {
@@ -474,14 +486,14 @@ export default function App() {
   useEffect(() => {
     const onKey = e => {
       const el = e.target;
-      const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
-      if (typing) return;
       if (e.key === 'Escape') {
         if (settings) setSettings(false);
         else if (picker) setPicker(false);
         else if (panel) setPanel(null);
         return;
       }
+      const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+      if (typing) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         const tile = el?.closest?.('[data-widget]');
@@ -511,6 +523,44 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [widgets, panel, picker, settings, showToast, tr]);
+
+  // ── Foco: entra en el diálogo al abrir y vuelve al disparador al cerrar ──
+  useEffect(() => {
+    const open = Boolean(panel || picker || settings);
+    if (open) {
+      if (!lastFocusRef.current) lastFocusRef.current = document.activeElement;
+      const t = setTimeout(() => {
+        const d = dialogRef.current;
+        if (!d) return;
+        const first = d.querySelector('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]');
+        first?.focus();
+      }, 0);
+      return () => clearTimeout(t);
+    }
+    const prev = lastFocusRef.current;
+    lastFocusRef.current = null;
+    if (prev && document.contains(prev)) prev.focus();
+  }, [panel, picker, settings]);
+
+  // ── Trampa de foco en diálogos modales ──
+  useEffect(() => {
+    if (!picker && !settings) return;
+    const onTrap = e => {
+      if (e.key !== 'Tab') return;
+      const d = dialogRef.current;
+      if (!d) return;
+      const items = Array.from(d.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'))
+        .filter(el => el.getBoundingClientRect().width > 0);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      else if (!d.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onTrap, true);
+    return () => document.removeEventListener('keydown', onTrap, true);
+  }, [picker, settings]);
 
   // ── Drag ──
   const startDrag = e => {
@@ -640,8 +690,29 @@ export default function App() {
       setChat(c => { const copy = [...c]; const i = copy.findIndex(m => m.typing); if (i >= 0) copy.splice(i, 1); return [...copy, { role: 'bot', text: answer }]; });
       if (speak) {
         showToast(tr('Hablando…', 'Speaking…'));
-        const result = await speakText(answer);
-        if (result === 'failed') showToast(tr('No pude hablar', 'Could not speak'));
+        const token = ++speechTokenRef.current;
+        speakingSinceRef.current = Date.now();
+        clearTimeout(speakingTimerRef.current);
+        if (!panel && !picker && !settings) {
+          try {
+            const w = winRef.current || getCurrentWindow();
+            const { width, x, y: monitorY, bottom } = await getWindowDims();
+            const y = edge === 'bottom' ? Math.round(bottom - 190) : monitorY;
+            await w.setSize(new LogicalSize(width, 190));
+            await w.setPosition(new LogicalPosition(x, y));
+          } catch {}
+        }
+        setSpeaking(true);
+        const chars = answer.trim().length;
+        const fallback = setTimeout(() => {
+          if (token === speechTokenRef.current) setSpeaking(false);
+        }, Math.min(30000, Math.max(4500, Math.round(chars / 14) * 1000)));
+        const result = await speakText(answer, lang, { voice: aiConfig.tts_voice, rate: aiConfig.tts_rate, pitch: aiConfig.tts_pitch });
+        if (result === 'failed') {
+          clearTimeout(fallback);
+          if (token === speechTokenRef.current) setSpeaking(false);
+          showToast(tr('No pude hablar', 'Could not speak'));
+        }
       }
       return answer;
     };
@@ -779,7 +850,7 @@ export default function App() {
     } catch (e) {
       return await finish(tr('Se me cruzaron los cables: ', 'Something went wrong: ') + (e?.message || e));
     }
-  }, [handleBarCommand, buildContext, appsList, aiConfig, tasks, notes, nextEvent, upcomingEvents, handleAddLocalEvent, weather, tr]);
+  }, [handleBarCommand, buildContext, appsList, aiConfig, tasks, notes, nextEvent, upcomingEvents, handleAddLocalEvent, weather, tr, getWindowDims, edge, panel, picker, settings]);
   const sendChatRef = useRef(sendChat);
   useEffect(() => { sendChatRef.current = sendChat; }, [sendChat]);
   const clearChat = useCallback(() => { setChat([welcomeFor(getLanguage())]); showToast(tr('Conversación borrada', 'Conversation cleared')); }, [showToast]);
@@ -875,7 +946,7 @@ export default function App() {
   // ── Render panel ──
   const renderPanel = () => {
     switch (panel) {
-      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!String(aiConfig.api_key || '').trim()} lang={lang} face={<AssistantFace mood={faceMood} size={56} />} memory={memory} onForget={() => setName('')} />;
+      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!String(aiConfig.api_key || '').trim()} speaking={speaking} lang={lang} memory={memory} onForget={() => setName('')} />;
       case 'musica':    return <MusicaPanel media={media} onControl={controlMedia} lang={lang} />;
       case 'sistema':   return <SistemaPanel stats={stats} lang={lang} />;
       case 'agenda':    return <AgendaPanel now={now} upcomingEvents={upcomingEvents} onAddLocalEvent={handleAddLocalEvent} onDeleteLocalEvent={deleteLocalEvent} lang={lang} />;
@@ -924,7 +995,8 @@ export default function App() {
   const settingsLabel = tr('Ajustes de la barra', 'Bar settings');
 
   return (
-    <div className={'app ' + (theme === 'light' ? 'light ' : '') + (size === 's' ? 'size-s ' : '') + (size === 'l' ? 'size-l ' : '')} data-edge={edge}>
+    <main className={'app ' + (theme === 'light' ? 'light ' : '') + (size === 's' ? 'size-s ' : '') + (size === 'l' ? 'size-l ' : '')} data-edge={edge}>
+      <h1 className="sr-only">Barra</h1>
       <div className="wrap" style={edge === 'top' ? { top: 0 } : { bottom: 0 }}>
         <AnimatePresence mode="wait">
           {panel && (
@@ -934,6 +1006,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: edge === 'top' ? -10 : 10, scale: 0.97 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              ref={dialogRef}
               className="panel"
               role="dialog"
               aria-label={MODULES[panel] ? (lang === 'en' ? MODULES[panel].en : MODULES[panel].label) : ''}
@@ -960,7 +1033,14 @@ export default function App() {
           </motion.div>
         )}
 
-        <div className="dock" onMouseDown={startDrag} role="toolbar" aria-label={tr('Módulos de la barra', 'Bar modules')}>
+        <div className="dock-anchor">
+          {speaking && (
+            <div className="speaking-bubble" aria-hidden="true">
+              <WenAvatar size={72} talking />
+              <span className="voice-bars"><i /><i /><i /><i /></span>
+            </div>
+          )}
+          <div className="dock" onMouseDown={startDrag} role="toolbar" aria-label={tr('Módulos de la barra', 'Bar modules')}>
           <span className="grip" data-tauri-drag-region onMouseDown={startDrag} title={tr('Arrastrar barra', 'Drag bar')}>
             <GripVertical size={16} />
           </span>
@@ -1019,9 +1099,7 @@ export default function App() {
                   onMouseLeave={() => setHoverTip('')}
                 >
                   <span className="glyph">
-                    {id === 'asistente'
-                      ? <AssistantFace mood={faceMood} size={20} />
-                      : <ModIcon size={16} />}
+                    <ModIcon size={16} />
                   </span>
                   <span className="lines">
                     <span className="t1">
@@ -1066,6 +1144,7 @@ export default function App() {
             </button>
           </div>
         </div>
+        </div>
       </div>
 
       {/* Picker de módulos */}
@@ -1073,7 +1152,7 @@ export default function App() {
         {picker && (
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={e => { if (e.target === e.currentTarget) setPicker(false); }}>
-            <motion.div className="modal picker"
+            <motion.div ref={dialogRef} className="modal picker"
               role="dialog" aria-modal="true" aria-label={tr('Módulos', 'Modules')}
               initial={{ opacity: 0, scale: 0.94, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }} transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}>
@@ -1096,7 +1175,7 @@ export default function App() {
                       {active && (
                         <button type="button" className={'module-compact' + (isCompact ? ' on' : '')}
                           aria-pressed={isCompact}
-                          aria-label={isCompact ? tr('Mostrar icono y texto', 'Show icon and text') : tr('Mostrar solo el icono', 'Show only the icon')}
+                          aria-label={`${lang === 'en' ? m.en : m.label}: ${isCompact ? tr('Mostrar icono y texto', 'Show icon and text') : tr('Mostrar solo el icono', 'Show only the icon')}`}
                           title={isCompact ? tr('Mostrar icono y texto', 'Show icon and text') : tr('Mostrar solo el icono', 'Show only the icon')}
                           onClick={() => toggleCompact(id)}>
                           {isCompact ? <Type size={13} /> : <Square size={13} />}
@@ -1116,7 +1195,7 @@ export default function App() {
         {settings && (
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={e => { if (e.target === e.currentTarget) setSettings(false); }}>
-            <motion.div className="modal"
+            <motion.div ref={dialogRef} className="modal"
               role="dialog" aria-modal="true" aria-label={t(lang, 'settingsTitle')}
               initial={{ opacity: 0, scale: 0.94, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }} transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}>
@@ -1137,6 +1216,6 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </main>
   );
 }

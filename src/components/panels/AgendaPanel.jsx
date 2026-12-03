@@ -20,9 +20,9 @@ export default function AgendaPanel({ now, upcomingEvents, onAddLocalEvent, onDe
 
   return (
     <>
-      <h3>
+      <h2>
         <CalendarClock size={18} color="var(--accent)" /> {en ? 'Events' : 'Eventos'}
-      </h3>
+      </h2>
       <div className="sub">{e.empty ? (en ? 'Local and iCal calendar' : 'Calendario local e iCal') : `${en ? 'Next event' : 'Próximo evento'} · ${e.source}`}</div>
       {e.empty && <div className="eventTitle">{en ? 'No upcoming events' : 'No hay próximos eventos'}</div>}
 

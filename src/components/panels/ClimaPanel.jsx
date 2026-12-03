@@ -11,9 +11,9 @@ export default function ClimaPanel({ weather, city, onCity, lang }) {
 
   return (
     <>
-      <h3>
+      <h2>
         <CloudSun size={18} color="var(--accent)" /> {L('weather')} {city && <span className="badge">{city}</span>}
-      </h3>
+      </h2>
       <div className="sub">{en ? 'Open-Meteo · no API key' : 'Open-Meteo · sin clave de API'}</div>
       {weather?.error ? (
         <div className="sub">

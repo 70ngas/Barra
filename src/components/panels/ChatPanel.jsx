@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Send } from 'lucide-react';
 import { t } from '../../i18n/index.js';
 
-export default function ChatPanel({ chat, onSend, aiEnabled, lang, face, memory, onForget }) {
+export default function ChatPanel({ chat, onSend, aiEnabled, speaking, lang, memory, onForget }) {
   const [value, setValue] = useState('');
   const logRef = useRef(null);
   const inputRef = useRef(null);
@@ -31,10 +31,11 @@ export default function ChatPanel({ chat, onSend, aiEnabled, lang, face, memory,
 
   return (
     <>
-      <h3>
-        {face} {L('assistant')}{' '}
+      <h2>
+        {L('assistant')}{' '}
         <span className="badge">{aiEnabled ? L('aiOnline') : L('aiLocal')}</span>
-      </h3>
+        {speaking && <span className="voice-bars" aria-hidden="true"><i /><i /><i /><i /></span>}
+      </h2>
       <div className="sub">{aiEnabled ? L('aiOnlineDesc') : L('aiLocalDesc')}</div>
       {(memory?.name || memory?.lastFact) && (
         <div className="assistant-memory">
@@ -42,7 +43,7 @@ export default function ChatPanel({ chat, onSend, aiEnabled, lang, face, memory,
           <button onClick={onForget} title={en ? 'Forget' : 'Olvidar'} aria-label={en ? 'Forget' : 'Olvidar'}>×</button>
         </div>
       )}
-      <div className="chatlog" ref={logRef}>
+      <div className="chatlog" ref={logRef} role="log" aria-live="polite" aria-relevant="additions text">
         {(Array.isArray(chat) ? chat : []).map((m, i) => (
           <div key={i} className={'bubble ' + (m?.role || 'bot')}>
             {typeof m?.text === 'string' ? m.text : ''}

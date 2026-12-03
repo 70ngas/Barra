@@ -100,6 +100,18 @@ export const clearNotice = key => {
 let voiceAudio = null;
 let voiceUrl = null;
 
+// Estado de la voz para animar la cara mientras Wen habla.
+const speechListeners = new Set();
+let speechGen = 0;
+export function onSpeechState(fn) {
+  speechListeners.add(fn);
+  return () => speechListeners.delete(fn);
+}
+function emitSpeech(on, gen = speechGen) {
+  if (!on && gen !== speechGen) return; // ignora el fin de una reproducción anterior
+  speechListeners.forEach(fn => { try { fn(on); } catch {} });
+}
+
 /* Nivel del micrófono mientras Wen escucha (0–1). */
 let micCtx = null;
 let micAnalyser = null;
@@ -161,32 +173,70 @@ async function playInApp(b64) {
     if (voiceUrl) { URL.revokeObjectURL(voiceUrl); voiceUrl = null; }
     voiceUrl = URL.createObjectURL(base64ToBlob(b64, 'audio/mpeg'));
     voiceAudio = new Audio(voiceUrl);
+    const gen = ++speechGen;
+    voiceAudio.onended = () => emitSpeech(false, gen);
+    voiceAudio.onerror = () => emitSpeech(false, gen);
     await voiceAudio.play();
+    emitSpeech(true, gen);
     return true;
   } catch {
+    emitSpeech(false);
     return false;
   }
 }
 
-export async function speakText(text) {
-  if (!text) return 'empty';
+// Texto limpio para leer en voz alta: sin markdown, emojis ni enlaces largos.
+export function speechText(text) {
+  return String(text || '')
+    .replace(/https?:\/\/\S+/gi, 'enlace')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[`*_#>]/g, '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+    .replace(/\s*[·•]\s*/g, ', ')
+    .replace(/\s*→\s*/g, ' a ')
+    .replace(/\s*…\s*/g, ', ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export async function speakText(text, lang = 'es', voice = {}) {
+  const spoken = speechText(text);
+  if (!spoken) return 'empty';
   try {
-    const b64 = await invoke('speak', { text });
+    const b64 = await invoke('speak', { text: spoken });
     if (typeof b64 === 'string' && b64.length > 200 && (await playInApp(b64))) return 'native';
   } catch {}
   try {
-    await invoke('speak_external', { text });
+    await invoke('speak_external', { text: spoken });
+    emitSpeech(true, ++speechGen);
     return 'external';
   } catch {}
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'es-ES';
-      utter.rate = 1.08;
+      const utter = new SpeechSynthesisUtterance(spoken);
+      const wanted = String(lang || 'es').toLowerCase().replace('_', '-');
+      const root = wanted.split('-')[0];
       const voices = window.speechSynthesis.getVoices();
-      const esVoice = voices.find(v => v.lang.startsWith('es'));
-      if (esVoice) utter.voice = esVoice;
+      const matches = voices.filter(v => {
+        const vl = v.lang.toLowerCase().replace('_', '-');
+        return vl.startsWith(wanted) || vl.startsWith(root);
+      });
+      const natural = matches.find(v => /neural|natural|google|microsoft|elvira|ximena|helena|lucia|monica/i.test(v.name));
+      const hint = String(voice.voice || '').toLowerCase().replace('neural', '').split('-').pop();
+      const hinted = hint ? matches.find(v => v.name.toLowerCase().includes(hint)) : null;
+      const chosen = hinted || natural || matches[0];
+      utter.lang = chosen?.lang || (root === 'es' ? 'es-ES' : wanted);
+      if (chosen) utter.voice = chosen;
+      const rate = parseFloat(String(voice.rate || '').replace('%', ''));
+      const pitch = parseFloat(String(voice.pitch || '').replace('Hz', ''));
+      utter.rate = Number.isFinite(rate) ? Math.min(1.4, Math.max(0.6, 1 + rate / 100)) : 0.96;
+      utter.pitch = Number.isFinite(pitch) ? Math.min(1.4, Math.max(0.7, 1 + pitch / 10)) : 1.04;
+      utter.volume = 1;
+      const gen = ++speechGen;
+      utter.onstart = () => emitSpeech(true, gen);
+      utter.onend = () => emitSpeech(false, gen);
+      utter.onerror = () => emitSpeech(false, gen);
       window.speechSynthesis.speak(utter);
       return 'browser';
     } catch {}
@@ -325,7 +375,7 @@ export function weatherCityFrom(q) {
 export function respond(q, tasks, notes, now, event, weather, lang = 'es') {
   const s = q.toLowerCase().trim();
   const en = lang === 'en';
-  if (/^(hola|buenas|hey|hi|hello)/.test(s)) return { text: en ? 'Hi, I am Wen. I am in local mode: I answer with what is on the bar, without calling any service.' : 'Hola, soy Wen. Estoy en modo local: respondo con lo que hay en la barra, sin llamar a ningún servicio.' };
+  if (/^(hola|buenas|hey|hi|hello)/.test(s)) return { text: en ? 'Hi, I am Wen, your assistant. I am in local mode: I answer with what is on the bar, without calling any service.' : 'Hola, soy Wen, tu asistente. Estoy en modo local: respondo con lo que hay en la barra, sin llamar a ningún servicio.' };
   if (/(resum|resumen|mi día|el día|day summary|summarize)/.test(s)) return { text: summarize(tasks, notes, now, event, lang) };
   if (/(añad|agreg|crea|anota|recuérd|recordar).*tarea|^tarea\s*:|^recuérdame|^recordarme|add task|remind me/.test(s)) {
     const m =

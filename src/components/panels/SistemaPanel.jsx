@@ -5,9 +5,9 @@ export default function SistemaPanel({ stats, lang }) {
   const en = lang === 'en';
   return (
     <>
-      <h3>
+      <h2>
         <Cpu size={18} color="var(--accent)" /> {en ? 'System' : 'Sistema'}
-      </h3>
+      </h2>
       <div className="sub">{en ? 'Live hardware data' : 'Datos de hardware en tiempo real'}</div>
       <div className="meterRow">
         <span>CPU</span>

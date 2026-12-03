@@ -18,9 +18,9 @@ export default function BuscadorPanel({ apps, onToast, lang }) {
 
   return (
     <>
-      <h3>
+      <h2>
         <Search size={18} color="var(--accent)" /> {en ? 'App search' : 'Buscador de Apps'}
-      </h3>
+      </h2>
       <div className="sub">{en ? `Start menu · ${apps.length} found` : `Menú Inicio · ${apps.length} detectadas`}</div>
       <input
         type="text"
