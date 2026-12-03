@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   pad, fmtTime, norm, taskLabel, notifId, findApp,
   parseTaskTime, stripTaskTime, eventInfo, getUpcomingEvents,
-  respond, clockParts, weatherCityFrom
+  respond, clockParts, weatherCityFrom, dueNotices
 } from '../src/utils/helpers.js';
 
 const NOW = new Date('2026-12-01T09:00:00');
@@ -24,6 +24,24 @@ test('notifId es estable y positivo', () => {
   const a = notifId('tarea:1');
   assert.equal(a, notifId('tarea:1'));
   assert.ok(a > 0 && a < 2147483648);
+});
+
+test('dueNotices solo dispara los vencidos y descarta los caducados', () => {
+  const now = new Date('2026-12-01T10:00:00').getTime();
+  const pending = [
+    { key: 'a', at: now - 1000, until: now + 100000, title: 'A' },
+    { key: 'b', at: now + 60000, until: now + 200000, title: 'B' },
+    { key: 'c', at: now - 1000, until: now - 500, title: 'C' }
+  ];
+  const { due, rest } = dueNotices(pending, now);
+  assert.deepEqual(due.map(n => n.key), ['a']);
+  assert.deepEqual(rest.map(n => n.key), ['b']);
+});
+
+test('dueNotices tolera datos corruptos', () => {
+  const { due, rest } = dueNotices(null, Date.now());
+  assert.deepEqual(due, []);
+  assert.deepEqual(rest, []);
 });
 
 test('taskLabel incluye la fecha cuando hay due', () => {

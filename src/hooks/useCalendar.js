@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { cancel } from '@tauri-apps/plugin-notification';
-import { load, save, notifId, scheduleNotice, getUpcomingEvents, norm } from '../utils/helpers';
+import { load, save, scheduleNotice, clearNotice, getUpcomingEvents, norm } from '../utils/helpers';
 
 export function useCalendar(now, lang = 'es') {
   const en = lang === 'en';
@@ -53,7 +52,7 @@ export function useCalendar(now, lang = 'es') {
   };
 
   const deleteLocalEvent = id => {
-    cancel(notifId('le:' + id)).catch(() => {});
+    clearNotice('le:' + id);
     setLocalEvents(prev => prev.filter(ev => ev.id !== id));
   };
 
