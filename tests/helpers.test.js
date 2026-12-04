@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  pad, fmtTime, norm, taskLabel, notifId, findApp,
+  pad, fmtTime, speakTime, norm, taskLabel, notifId, findApp,
   parseTaskTime, stripTaskTime, eventInfo, getUpcomingEvents,
   respond, clockParts, weatherCityFrom, dueNotices
 } from '../src/utils/helpers.js';
@@ -13,6 +13,13 @@ test('pad y fmtTime', () => {
   assert.equal(pad(12), '12');
   assert.equal(fmtTime(1500), '25:00');
   assert.equal(fmtTime(65), '01:05');
+});
+
+test('speakTime omite los minutos en punto', () => {
+  assert.equal(speakTime(new Date('2026-12-01T10:00:00')), '10');
+  assert.equal(speakTime(new Date('2026-12-01T09:00:00')), '9');
+  assert.equal(speakTime(new Date('2026-12-01T10:30:00')), '10:30');
+  assert.equal(speakTime('fecha rota'), '');
 });
 
 test('norm quita acentos', () => {
@@ -83,7 +90,7 @@ test('stripTaskTime quita la fecha del texto', () => {
 });
 
 test('clockParts', () => {
-  assert.equal(clockParts(NOW).time, '09:00');
+  assert.equal(clockParts(NOW).time, '9');
 });
 
 test('eventInfo sin evento', () => {
@@ -96,7 +103,7 @@ test('eventInfo con evento', () => {
   const ev = { title: 'Caminata', start: '2026-12-01T19:00:00', all_day: false, source: 'Local' };
   const e = eventInfo(NOW, ev);
   assert.equal(e.label, 'Caminata');
-  assert.equal(e.hour, '19:00');
+  assert.equal(e.hour, '19');
   assert.equal(e.empty, undefined);
 });
 
@@ -112,6 +119,7 @@ test('respond añade tarea en español', () => {
   const r = respond('añadir tarea: dentista mañana a las 10', [], '', NOW, null, null, 'es');
   assert.equal(r.task, 'dentista');
   assert.ok(r.due);
+  assert.match(r.text, /, 10\./);
 });
 
 test('respond añade tarea en inglés', () => {

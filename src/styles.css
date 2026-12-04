@@ -861,6 +861,7 @@ h3 {
 .panel input[type=text],
 .panel input[type=password],
 .panel input[type="datetime-local"],
+.panel input[type="time"],
 .panel textarea,
 .chatbar input {
   flex: 1;
@@ -879,6 +880,7 @@ h3 {
 .light .panel input[type=text],
 .light .panel input[type=password],
 .light .panel input[type="datetime-local"],
+.light .panel input[type="time"],
 .light .panel textarea,
 .light .chatbar input {
   color-scheme: light;
@@ -891,6 +893,7 @@ h3 {
 .panel input[type=text]:focus,
 .panel input[type=password]:focus,
 .panel input[type="datetime-local"]:focus,
+.panel input[type="time"]:focus,
 .panel textarea:focus {
   border-color: var(--accent);
   background: var(--input-bg);
@@ -900,7 +903,41 @@ h3 {
 .light .panel input[type=text]:focus,
 .light .panel input[type=password]:focus,
 .light .panel input[type="datetime-local"]:focus,
+.light .panel input[type="time"]:focus,
 .light .panel textarea:focus {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.panel select {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border-highlight);
+  border-radius: 11px;
+  background: var(--input-bg);
+  color: var(--text);
+  padding: 8px 12px;
+  font: inherit;
+  outline: none;
+  color-scheme: dark;
+  margin-bottom: 6px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.panel select:focus {
+  border-color: var(--accent);
+  background: var(--input-bg);
+  color: var(--text);
+}
+
+.light .panel select {
+  color-scheme: light;
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+.light .panel select:focus {
   background: #ffffff;
   color: #0f172a;
 }
@@ -1297,7 +1334,8 @@ h3 {
 }
 
 .modal input[type="text"],
-.modal input[type="password"] {
+.modal input[type="password"],
+.modal input[type="time"] {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 11px;
@@ -1308,6 +1346,10 @@ h3 {
   outline: none;
   margin-bottom: 8px;
   transition: border-color 0.15s ease;
+}
+
+.modal input[type="time"] {
+  color-scheme: dark;
 }
 
 .modal select {
@@ -1325,8 +1367,27 @@ h3 {
 
 .modal input[type="text"]:focus,
 .modal input[type="password"]:focus,
+.modal input[type="time"]:focus,
 .modal select:focus {
   border-color: var(--accent);
+}
+
+.light .modal input[type="text"],
+.light .modal input[type="password"],
+.light .modal input[type="time"],
+.light .modal select {
+  color-scheme: light;
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+.light .modal input[type="text"]:focus,
+.light .modal input[type="password"]:focus,
+.light .modal input[type="time"]:focus,
+.light .modal select:focus {
+  background: #ffffff;
+  color: #0f172a;
 }
 
 .aihint {
@@ -1423,4 +1484,67 @@ a:focus-visible {
   box-shadow: 0 10px 25px -4px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(12px);
   z-index: 200;
+}
+
+/* Agenda unificada y avisos en cola */
+.agenda-subtitle {
+  margin: 8px 0 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.agenda-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.agenda-list li {
+  display: flex;
+  align-items: center;
+}
+
+.quiet-times {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.quiet-times label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.quiet-times input {
+  max-width: 140px;
+}
+
+.modal .quiet-times input {
+  font-size: 13px;
+}
+
+.queued-badge {
+  position: relative;
+}
+
+.queued-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--input-bg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
 }

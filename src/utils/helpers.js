@@ -6,9 +6,21 @@ export const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', '
 
 export const pad = n => String(n).padStart(2, '0');
 export const fmtTime = seconds => pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+
+/** Hora hablada: omite los minutos cuando son en punto (10:00 -> 10). */
+export const speakTime = (value, lang = 'es') => {
+  const d = value instanceof Date ? value : new Date(value);
+  if (isNaN(d.getTime())) return '';
+  return d.getMinutes() === 0 ? String(d.getHours()) : `${d.getHours()}:${pad(d.getMinutes())}`;
+};
 export const norm = str => str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-export const taskLabel = (t, lang = 'es') =>
-  t.t + (t.due ? ' (' + new Date(t.due).toLocaleString(lang === 'en' ? 'en-GB' : 'es-ES', { dateStyle: 'medium', timeStyle: 'short' }) + ')' : '');
+export const taskLabel = (t, lang = 'es') => {
+  if (!t?.due) return t?.t || '';
+  const d = new Date(t.due);
+  if (isNaN(d.getTime())) return t.t;
+  const locale = lang === 'en' ? 'en-GB' : 'es-ES';
+  return `${t.t} (${d.toLocaleDateString(locale, { dateStyle: 'medium' })}, ${speakTime(d, lang)})`;
+};
 
 export const load = (k, d) => {
   try {
@@ -283,7 +295,7 @@ export function clockParts(now, lang = 'es') {
     ? new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(now)
     : days[now.getDay()] + ', ' + now.getDate() + ' ' + months[now.getMonth()];
   return {
-    time: pad(now.getHours()) + ':' + pad(now.getMinutes()),
+    time: speakTime(now, lang),
     date
   };
 }
@@ -322,7 +334,7 @@ export function eventInfo(now, nextEv, lang = 'es') {
     const d = new Date(nextEv.start);
     if (!isNaN(d)) {
       const diff = Math.max(0, Math.round((d - now) / 60000));
-      const hour = nextEv.all_day ? (en ? 'all day' : 'todo el día') : pad(d.getHours()) + ':' + pad(d.getMinutes());
+      const hour = nextEv.all_day ? (en ? 'all day' : 'todo el día') : speakTime(d, lang);
       const wait =
         diff >= 1440
           ? (en ? `in ${Math.floor(diff / 1440)} d` : `en ${Math.floor(diff / 1440)} d`)
@@ -390,7 +402,7 @@ export function respond(q, tasks, notes, now, event, weather, lang = 'es') {
     const due = parseTaskTime(raw);
     return {
       text: due
-        ? `${en ? 'Added' : 'Añadida'}: «${t}» ${en ? 'for' : 'para el'} ${new Date(due).toLocaleString(en ? 'en-GB' : 'es-ES', { dateStyle: 'medium', timeStyle: 'short' })}. ${en ? 'I will remind you 1 h before.' : 'Te avisaré 1 h antes.'}`
+        ? `${en ? 'Added' : 'Añadida'}: «${t}» ${en ? 'for' : 'para el'} ${new Date(due).toLocaleDateString(en ? 'en-GB' : 'es-ES', { dateStyle: 'medium' })}, ${speakTime(due, lang)}. ${en ? 'I will remind you 1 h before.' : 'Te avisaré 1 h antes.'}`
         : `${en ? 'Added' : 'Añadida'}: «${t}». ${en ? 'No time, no reminder.' : 'Sin hora, no hay aviso.'}`,
       task: t,
       due

@@ -50,6 +50,28 @@ const DESCRIPTIONS_EN = {
 export const describeWeather = (code, lang = 'es') =>
   lang === 'en' ? (DESCRIPTIONS_EN[code] || 'Changing weather') : describe(code);
 
+const WET_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99]);
+
+const localHourKey = (d = new Date()) => {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:00`;
+};
+
+/** Probabilidad máxima de lluvia en las próximas 12 horas (0-100). */
+export function rainProbability(data, now = new Date()) {
+  const currentWet = WET_CODES.has(Number(data?.current?.weather_code)) ? 100 : 0;
+  const times = data?.hourly?.time;
+  const values = data?.hourly?.precipitation_probability;
+  if (!Array.isArray(times) || !Array.isArray(values)) return currentWet;
+  const from = localHourKey(now);
+  const next = times
+    .map((time, i) => [String(time).slice(0, 13), Number(values[i])])
+    .filter(([time, value]) => time >= from && Number.isFinite(value))
+    .slice(0, 12)
+    .map(([, value]) => value);
+  return Math.max(currentWet, next.length ? Math.max(...next) : 0);
+}
+
 // Consulta puntual del clima de cualquier ciudad (para preguntas del asistente).
 export async function fetchWeatherFor(name) {
   const geocode = async query => {
@@ -75,7 +97,8 @@ export async function fetchWeatherFor(name) {
   const response = await fetch(
     `https://api.open-meteo.com/v1/forecast?latitude=${found.latitude}&longitude=${found.longitude}` +
       '&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m' +
-      '&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1'
+      '&hourly=precipitation_probability' +
+      '&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2'
   );
   const data = await response.json();
   const label = found.country_code && found.country_code !== 'ES' ? `${found.name} (${found.country})` : found.name;
@@ -87,7 +110,8 @@ export async function fetchWeatherFor(name) {
     humidity: Math.round(data.current.relative_humidity_2m),
     wind: Math.round(data.current.wind_speed_10m),
     max: Math.round(data.daily.temperature_2m_max[0]),
-    min: Math.round(data.daily.temperature_2m_min[0])
+    min: Math.round(data.daily.temperature_2m_min[0]),
+    rainProb: rainProbability(data)
   };
 }
 
@@ -131,7 +155,8 @@ export function useWeather() {
         const response = await fetch(
           `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}` +
             '&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m' +
-            '&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1'
+            '&hourly=precipitation_probability' +
+            '&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2'
         );
         const data = await response.json();
         if (!alive) return;
@@ -143,7 +168,8 @@ export function useWeather() {
           humidity: Math.round(data.current.relative_humidity_2m),
           wind: Math.round(data.current.wind_speed_10m),
           max: Math.round(data.daily.temperature_2m_max[0]),
-          min: Math.round(data.daily.temperature_2m_min[0])
+          min: Math.round(data.daily.temperature_2m_min[0]),
+          rainProb: rainProbability(data)
         });
       } catch {
         if (alive) setWeather({ error: 'offline' });
