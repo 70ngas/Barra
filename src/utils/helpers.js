@@ -14,6 +14,16 @@ export const speakTime = (value, lang = 'es') => {
   return d.getMinutes() === 0 ? String(d.getHours()) : `${d.getHours()}:${pad(d.getMinutes())}`;
 };
 export const norm = str => str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Detecta peticiones de agendado, incluidas respuestas con fecha y hora a una pregunta previa. */
+export const isScheduleRequest = text => {
+  const s = String(text || '');
+  if (/(agend|agente|agendarme|agendame|crear evento|añadir evento|poner en el calendario|programar|ponme.*cita|ponme.*reun|nueva cita|nuevo evento)/i.test(s)) return true;
+  if (/(qué|que|cual|cuál|tengo|próximo|proximo|hay|ver|lista|dime)\b/i.test(s)) return false;
+  const what = /\b(cita|reunión|reunion|evento|ecograf\w*|dentista|médic\w*|medic\w*|control|visita)\b/i.test(s);
+  const when = /(mañana|hoy|pasado mañana|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo|a las\s*\d|las\s*\d|\d{1,2}\/\d{1,2}|\d{1,2}\s+de\s+\w+|del\s+\d{2}|\d{4})/i.test(s);
+  return what && when;
+};
 export const taskLabel = (t, lang = 'es') => {
   if (!t?.due) return t?.t || '';
   const d = new Date(t.due);
@@ -207,6 +217,9 @@ export function speechText(text) {
     .replace(/\s*[·•]\s*/g, ', ')
     .replace(/\s*→\s*/g, ' a ')
     .replace(/\s*…\s*/g, ', ')
+    // La voz no debe leer «10:00» ni «10 y 0»: son las 10.
+    .replace(/\b(\d{1,2}):00\b/g, '$1')
+    .replace(/\b(\d{1,2})\s+y\s+(?:0|cero)\b/gi, '$1')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
@@ -389,9 +402,9 @@ export function respond(q, tasks, notes, now, event, weather, lang = 'es') {
   const en = lang === 'en';
   if (/^(hola|buenas|hey|hi|hello)/.test(s)) return { text: en ? 'Hi, I am Wen, your assistant. I am in local mode: I answer with what is on the bar, without calling any service.' : 'Hola, soy Wen, tu asistente. Estoy en modo local: respondo con lo que hay en la barra, sin llamar a ningún servicio.' };
   if (/(resum|resumen|mi día|el día|day summary|summarize)/.test(s)) return { text: summarize(tasks, notes, now, event, lang) };
-  if (/(añad|agreg|crea|anota|recuérd|recordar).*tarea|^tarea\s*:|^recuérdame|^recordarme|add task|remind me/.test(s)) {
+  if (/(añad|agreg|crea|anota|apunt|recuérd|recordar).*tarea|^tarea\s*:|^recuérdame|^recordarme|add task|remind me/.test(s)) {
     const m =
-      s.match(/(?:añad\w*|agreg\w*|crea\w*|anota)\s+(?:una\s+)?tarea\s*:?\s*(.+)/) ||
+      s.match(/(?:añad\w*|agreg\w*|crea\w*|anota\w*|apunt\w*)\s+(?:una\s+)?tarea\s*:?\s*(.+)/) ||
       s.match(/tarea\s*:\s*(.+)/) ||
       s.match(/^(?:recuérdame|recordarme)\s+(.+)/) ||
       s.match(/^add task\s*:?\s*(.+)/) ||
@@ -402,7 +415,7 @@ export function respond(q, tasks, notes, now, event, weather, lang = 'es') {
     const due = parseTaskTime(raw);
     return {
       text: due
-        ? `${en ? 'Added' : 'Añadida'}: «${t}» ${en ? 'for' : 'para el'} ${new Date(due).toLocaleDateString(en ? 'en-GB' : 'es-ES', { dateStyle: 'medium' })}, ${speakTime(due, lang)}. ${en ? 'I will remind you 1 h before.' : 'Te avisaré 1 h antes.'}`
+        ? `${en ? 'Added' : 'Añadida'}: «${t}» ${en ? 'for' : 'para el'} ${new Date(due).toLocaleDateString(en ? 'en-GB' : 'es-ES', { dateStyle: 'medium' })}, ${speakTime(due, lang)}. ${en ? 'I will remind you one hour before.' : 'Te avisaré una hora antes.'}`
         : `${en ? 'Added' : 'Añadida'}: «${t}». ${en ? 'No time, no reminder.' : 'Sin hora, no hay aviso.'}`,
       task: t,
       due

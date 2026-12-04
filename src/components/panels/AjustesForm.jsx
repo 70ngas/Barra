@@ -56,6 +56,7 @@ export default function AjustesForm({
       <div className="grid">
         <button aria-pressed={theme === 'dark'} className={'opt ' + (theme === 'dark' ? 'sel' : '')} onClick={() => setTheme('dark')}>{L('dark')}</button>
         <button aria-pressed={theme === 'light'} className={'opt ' + (theme === 'light' ? 'sel' : '')} onClick={() => setTheme('light')}>{L('light')}</button>
+        <button aria-pressed={theme === 'system'} className={'opt ' + (theme === 'system' ? 'sel' : '')} onClick={() => setTheme('system')}>{L('system')}</button>
       </div>
 
       <p><strong>{en ? 'Window behavior' : 'Comportamiento de la ventana'}</strong></p>
