@@ -6,7 +6,7 @@
 
 Descarga el instalador (`Barra_0.5.2_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
 
-![Vista de Barra con sus módulos](docs/assets/hero.png) ![La barra con sus módulos](docs/assets/barra.png) La barra con sus módulos: asistente, música, sistema, eventos, tareas y clima
+![Vista de Barra con sus módulos](docs/assets/hero.png)
 
 ## English
 
