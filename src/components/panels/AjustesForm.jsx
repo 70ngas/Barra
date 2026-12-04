@@ -9,6 +9,7 @@ export default function AjustesForm({
   onSaveCal, onSaveAi,
   weatherCity, setWeatherCity, githubUser, setGithubUser,
   meetingMode, setMeetingMode, systemAlerts, setSystemAlerts,
+  quiet, setQuiet,
   aiModels, aiModelsError, onLoadModels,
   autostart, setAutostart,
   monitors, monitorIndex, setMonitorIndex,
@@ -109,25 +110,43 @@ export default function AjustesForm({
           : 'Modo Reunión pausa la música 5 min antes de un evento. Los recordatorios proactivos y la alerta de sistema mantienen la barra atenta.'}
       </div>
 
+      <p><strong>{en ? 'Quiet hours' : 'Horas de silencio'}</strong></p>
+      <div className="grid">
+        <button aria-pressed={!!quiet.enabled} className={'opt ' + (quiet.enabled ? 'sel' : '')} onClick={() => setQuiet(q => ({ ...q, enabled: !q.enabled }))}>
+          <span aria-hidden="true">{quiet.enabled ? '🌙 ' : ''}</span>{en ? 'Quiet hours on' : 'Silencio activo'}
+        </button>
+      </div>
+      <div className="aihint">
+        {en ? 'Alerts wait in a queue until the period ends, or until you open them.' : 'Los avisos esperan en cola hasta que termina la franja o hasta que los abres.'}
+      </div>
+      <div className="quiet-times">
+        <label>{en ? 'From' : 'Desde'}
+          <input type="time" value={quiet.start} aria-label={en ? 'Quiet start' : 'Inicio del silencio'} onChange={e => setQuiet(q => ({ ...q, start: e.target.value }))} />
+        </label>
+        <label>{en ? 'To' : 'Hasta'}
+          <input type="time" value={quiet.end} aria-label={en ? 'Quiet end' : 'Fin del silencio'} onChange={e => setQuiet(q => ({ ...q, end: e.target.value }))} />
+        </label>
+      </div>
+
       <p><strong>{L('services')}</strong></p>
       <div className="aihint">
         {en ? 'City for weather and GitHub user for public activity' : 'Ciudad para el clima y usuario para actividad pública de GitHub'}
       </div>
-      <input type="text" placeholder={en ? 'City (e.g. Madrid)' : 'Ciudad (ej. Madrid)'} value={weatherCity} onChange={e => setWeatherCity(e.target.value)} />
-      <input type="text" placeholder={en ? 'GitHub username' : 'Usuario de GitHub'} value={githubUser} onChange={e => setGithubUser(e.target.value)} />
+      <input type="text" placeholder={en ? 'City' : 'Ciudad'} aria-label={en ? 'City' : 'Ciudad'} value={weatherCity} onChange={e => setWeatherCity(e.target.value)} />
+      <input type="text" placeholder={en ? 'GitHub username' : 'Usuario de GitHub'} aria-label={en ? 'GitHub username' : 'Usuario de GitHub'} value={githubUser} onChange={e => setGithubUser(e.target.value)} />
 
       <p><strong>{en ? 'Calendar (iCal)' : 'Calendario (iCal)'}</strong></p>
       <div className="aihint">
         {calConfig.ics_url ? L('icsConfigured') : L('icsMissing')}
         <br />Google Calendar → ⚙ → {en ? 'calendar settings → Secret iCal address' : 'Ajustes de tu calendario → Dirección secreta en formato iCal'}
       </div>
-      <input type="text" placeholder="https://calendar.google.com/calendar/ical/..." value={calConfig.ics_url} onChange={e => setCalConfig(c => ({ ...c, ics_url: e.target.value }))} />
+      <input type="text" placeholder={en ? 'iCal URL' : 'URL iCal'} aria-label={en ? 'iCal URL' : 'URL iCal'} value={calConfig.ics_url} onChange={e => setCalConfig(c => ({ ...c, ics_url: e.target.value }))} />
       <div className="foot"><button onClick={onSaveCal}>{L('saveIcs')}</button></div>
 
       <p><strong>{L('aiProvider')}</strong></p>
       <div className="aihint">{L('aiHint')}</div>
-      <input type="password" placeholder={L('apiKey')} value={aiConfig.api_key} onChange={e => setAiConfig(c => ({ ...c, api_key: e.target.value }))} />
-      <input type="text" placeholder={L('baseUrl')} value={aiConfig.base_url} onChange={e => setAiConfig(c => ({ ...c, base_url: e.target.value }))} />
+      <input type="password" placeholder={L('apiKey')} aria-label={L('apiKey')} value={aiConfig.api_key} onChange={e => setAiConfig(c => ({ ...c, api_key: e.target.value }))} />
+      <input type="text" placeholder={L('baseUrl')} aria-label={L('baseUrl')} value={aiConfig.base_url} onChange={e => setAiConfig(c => ({ ...c, base_url: e.target.value }))} />
       <div className="aihint">{L('models')}</div>
       <div className="foot"><button onClick={onSaveAi}>{L('saveAi')}</button></div>
       {aiModelsError && <div className="aihint" role="alert" style={{ color: 'var(--danger)' }}><span aria-hidden="true">⚠ </span>{L('error')}: {aiModelsError}</div>}
@@ -142,10 +161,10 @@ export default function AjustesForm({
         {sttModels.map(m => <option key={m} value={m}>{m}</option>)}
         {aiConfig.stt_model && !sttModels.includes(aiConfig.stt_model) && <option value={aiConfig.stt_model}>{aiConfig.stt_model} ({en ? 'current' : 'actual'})</option>}
       </select>
-      <input type="text" placeholder={L('sttManual')} value={aiConfig.stt_model} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))} />
+      <input type="text" placeholder={L('sttManual')} aria-label={L('sttManual')} value={aiConfig.stt_model} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))} />
       <div className="aihint">{en ? 'Voice provider (leave blank to use the same as chat)' : 'Proveedor de voz (vacío = el mismo del chat)'}</div>
-      <input type="text" placeholder="https://api.openai.com/v1" value={aiConfig.stt_base_url || ''} onChange={e => setAiConfig(c => ({ ...c, stt_base_url: e.target.value }))} />
-      <input type="password" placeholder={en ? 'Voice API key (optional)' : 'Clave API de voz (opcional)'} value={aiConfig.stt_api_key || ''} onChange={e => setAiConfig(c => ({ ...c, stt_api_key: e.target.value }))} />
+      <input type="text" placeholder={en ? 'Voice provider URL' : 'URL del proveedor de voz'} aria-label={en ? 'Voice provider URL' : 'URL del proveedor de voz'} value={aiConfig.stt_base_url || ''} onChange={e => setAiConfig(c => ({ ...c, stt_base_url: e.target.value }))} />
+      <input type="password" placeholder={en ? 'Voice API key' : 'Clave API de voz'} aria-label={en ? 'Voice API key' : 'Clave API de voz'} value={aiConfig.stt_api_key || ''} onChange={e => setAiConfig(c => ({ ...c, stt_api_key: e.target.value }))} />
       <p><strong>{en ? "Wen's voice" : 'La voz de Wen'}</strong></p>
       <div className="aihint">{en ? 'Voice and rhythm for spoken replies' : 'Voz y ritmo de las respuestas habladas'}</div>
       <select aria-label={en ? 'Voice' : 'Voz'} value={aiConfig.tts_voice || 'es-ES-XimenaNeural'} onChange={e => setAiConfig(c => ({ ...c, tts_voice: e.target.value }))}>

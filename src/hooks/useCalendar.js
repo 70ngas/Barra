@@ -35,7 +35,7 @@ export function useCalendar(now, lang = 'es') {
     }
   }, [realEvent, en]);
 
-  const addLocalEvent = (title, startIso) => {
+  const addLocalEvent = (title, startIso, kind = 'evento') => {
     const d = new Date(startIso);
     const same = [realEvent, ...(localEvents || [])].filter(Boolean).some(ev => {
       const ed = new Date(ev.start);
@@ -46,7 +46,7 @@ export function useCalendar(now, lang = 'es') {
       );
     });
     if (same) return false;
-    const ev = { id: Date.now(), title, start: startIso, all_day: false };
+    const ev = { id: Date.now(), title, start: startIso, all_day: false, kind };
     setLocalEvents(prev => [...prev, ev]);
     return true;
   };

@@ -1,15 +1,16 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from '@tauri-apps/api/window';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GripVertical, Mic, Square, Type, Plus, Settings, X, Trash2 } from 'lucide-react';
+import { GripVertical, Mic, Square, Type, Plus, Settings, X, Trash2, Bell } from 'lucide-react';
 
 import { MODULES, DEFAULT_WIDGETS } from './modules.js';
+import { buildAgendaItems } from './utils/agenda.js';
 import { getLanguage, setLanguage, t } from './i18n/index.js';
 import {
-  pad, fmtTime, norm, load, save, findApp,
+  pad, fmtTime, speakTime, norm, load, save, findApp,
   clockParts, eventInfo,
   speakText, onSpeechState, parseTaskTime, stripTaskTime,
   respond, taskLabel, notifyNow, weatherCityFrom,
@@ -80,6 +81,11 @@ export default function App() {
   const [autoHide, setAutoHide]       = useState(() => load('autoHide', false));
   const [meetingMode, setMeetingMode] = useState(() => load('meetingMode', false));
   const [systemAlerts, setSystemAlerts] = useState(() => load('systemAlerts', true));
+  const [quiet, setQuiet] = useState(() => {
+    const q = load('quietHours', {});
+    const time = (value, fallback) => /^\d{1,2}:\d{2}$/.test(String(value || '')) ? value : fallback;
+    return { enabled: !!q?.enabled, start: time(q?.start, '22:00'), end: time(q?.end, '08:00') };
+  });
   const [autostart, setAutostart] = useState(false);
   const [monitorIndex, setMonitorIndex] = useState(() => load('monitorIndex', -1));
   const [monitors, setMonitors] = useState([]);
@@ -140,7 +146,11 @@ export default function App() {
   const { city: weatherCity, setCity: setWeatherCity, weather } = useWeather();
   const { user: githubUser, setUser: setGithubUser, events: ghEvents, recent: ghRecent, error: ghError, label: ghLabel } = useGithub(lang);
   const { limits: aiLimits, error: limitsError } = useAiLimits();
-  useProactive({ now, tasks, events: upcomingEvents, aiLimits, lang });
+  const { queued, releaseQueued } = useProactive({ now, tasks, events: upcomingEvents, aiLimits, weather, quiet, lang });
+  const agendaItems = useMemo(
+    () => buildAgendaItems({ now, events: upcomingEvents, tasks, aiLimits, lang }),
+    [now, upcomingEvents, tasks, aiLimits, lang]
+  );
   const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets, lang);
   const { memory, setName, remember, greeting } = useAssistantMemory(lang);
 
@@ -216,8 +226,8 @@ export default function App() {
     save('widgets', widgets); save('chat', chat.filter(m => !m.greeting)); save('tasks', tasks); save('notes', notes);
     save('compact_widgets', compact);
     save('alwaysOnTop', alwaysOnTop); save('autoHide', autoHide); save('monitorIndex', monitorIndex);
-    save('meetingMode', meetingMode); save('systemAlerts', systemAlerts); save('pomodoro', pomo);
-  }, [edge, theme, size, lang, widgets, chat, tasks, notes, alwaysOnTop, autoHide, meetingMode, systemAlerts, pomo, monitorIndex, compact]);
+    save('meetingMode', meetingMode); save('systemAlerts', systemAlerts); save('quietHours', quiet); save('pomodoro', pomo);
+  }, [edge, theme, size, lang, widgets, chat, tasks, notes, alwaysOnTop, autoHide, meetingMode, systemAlerts, quiet, pomo, monitorIndex, compact]);
 
   // El saludo inicial del chat sigue al idioma aunque estuviera ya guardado.
   useEffect(() => {
@@ -610,7 +620,13 @@ export default function App() {
   };
   const saveAi = async () => {
     try {
-      await invoke('save_ai_config', { config: aiConfig });
+      const savedModel = String(aiConfig.model || '').trim();
+      const model = savedModel
+        || (aiModels || []).find(m => !/whisper|transcribe|speech|audio|guard/i.test(m))
+        || 'qwen/qwen3.8-27b';
+      const next = { ...aiConfig, model };
+      await invoke('save_ai_config', { config: next });
+      setAiConfig(next);
       showToast(tr('Configuración de IA guardada', 'AI settings saved'));
       await loadAiModels();
     } catch (e) { showToast(tr('No se pudo guardar: ', 'Could not save: ') + (e?.message || e)); }
@@ -678,8 +694,8 @@ export default function App() {
     return null;
   }, [controlMedia, profiles, applyProfile, setName, lang, tr]);
 
-  const handleAddLocalEvent = useCallback((title, startIso) => {
-    const added = addLocalEvent(title, startIso);
+  const handleAddLocalEvent = useCallback((title, startIso, kind = 'evento') => {
+    const added = addLocalEvent(title, startIso, kind);
     showToast(added ? tr('Evento agendado: ', 'Event scheduled: ') + title : tr('Ese evento ya está en tu calendario', 'That event is already in your calendar'));
     return added;
   }, [addLocalEvent, showToast]);
@@ -774,15 +790,15 @@ export default function App() {
           });
           if (duplicate) {
             answer = tr(
-              `«${evTitle}» ya está en tu calendario a las ${new Date(evStart).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}. No lo he duplicado.`,
-              `“${evTitle}” is already in your calendar at ${new Date(evStart).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. I did not duplicate it.`
+              `«${evTitle}» ya está en tu calendario a las ${speakTime(evStart, lang)}. No lo he duplicado.`,
+              `“${evTitle}” is already in your calendar at ${speakTime(evStart, lang)}. I did not duplicate it.`
             );
           } else {
             const added = handleAddLocalEvent(evTitle, evStart);
             answer = added
               ? tr(
-                  `He agendado «${evTitle}» para el ${new Date(evStart).toLocaleString('es-ES', { dateStyle: 'full', timeStyle: 'short' })}. Ya aparece en tu módulo Eventos y te avisaré 1 h antes.`,
-                  `I scheduled “${evTitle}” for ${new Date(evStart).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}. It is now in your Events module and I will remind you 1 h before.`
+                  `He agendado «${evTitle}» para el ${new Date(evStart).toLocaleDateString('es-ES', { dateStyle: 'full' })}, ${speakTime(evStart, lang)}. Ya aparece en tu módulo Eventos y te avisaré 1 h antes.`,
+                  `I scheduled “${evTitle}” for ${new Date(evStart).toLocaleDateString('en-GB', { dateStyle: 'full' })}, ${speakTime(evStart, lang)}. It is now in your Events module and I will remind you 1 h before.`
                 )
               : tr(`«${evTitle}» ya está en tu calendario. No lo he duplicado.`, `“${evTitle}” is already in your calendar. I did not duplicate it.`);
           }
@@ -820,8 +836,8 @@ export default function App() {
         } catch {}
         answer = taskDue
           ? tr(
-              `Añadida: «${taskTitle}» para el ${new Date(taskDue).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}. Te avisaré 1 h antes.`,
-              `Added: “${taskTitle}” for ${new Date(taskDue).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. I will remind you 1 h before.`
+              `Añadida: «${taskTitle}» para el ${new Date(taskDue).toLocaleDateString('es-ES', { dateStyle: 'medium' })}, ${speakTime(taskDue, lang)}. Te avisaré 1 h antes.`,
+              `Added: “${taskTitle}” for ${new Date(taskDue).toLocaleDateString('en-GB', { dateStyle: 'medium' })}, ${speakTime(taskDue, lang)}. I will remind you 1 h before.`
             )
           : tr(`Añadida: «${taskTitle}». Sin hora, no hay aviso.`, `Added: “${taskTitle}”. No time, so no reminder.`);
       } else if (!local.task && !local.note && aiConfig.api_key.trim()) {
@@ -841,14 +857,14 @@ export default function App() {
               : '';
           answer = await askAi({ prompt: t, context: buildContext() + extra, mode: 'chat', lang });
         }
-        catch (e) { answer = tr('No pude conectar con la API: ', 'Could not reach the API: ') + (e?.message || e) + tr('\n\nModo local: ', '\n\nLocal mode: ') + local.text; }
+        catch { answer = tr('No pude conectar con la API. ', 'Could not reach the API. ') + local.text; }
       }
       const finalAnswer = await finish(answer);
       if (taskTitle) setTasks(ts => [...ts, { t: taskTitle, done: false, due: taskDue || null }]);
       if (local.note) setNotes(n => (n.trim() ? n + '\n' : '') + local.note);
       return finalAnswer;
-    } catch (e) {
-      return await finish(tr('Se me cruzaron los cables: ', 'Something went wrong: ') + (e?.message || e));
+    } catch {
+      return await finish(tr('Se me cruzaron los cables.', 'Something went wrong.'));
     }
   }, [handleBarCommand, buildContext, appsList, aiConfig, tasks, notes, nextEvent, upcomingEvents, handleAddLocalEvent, weather, tr, getWindowDims, edge, panel, picker, settings]);
   const sendChatRef = useRef(sendChat);
@@ -949,7 +965,7 @@ export default function App() {
       case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!String(aiConfig.api_key || '').trim()} speaking={speaking} lang={lang} memory={memory} onForget={() => setName('')} />;
       case 'musica':    return <MusicaPanel media={media} onControl={controlMedia} lang={lang} />;
       case 'sistema':   return <SistemaPanel stats={stats} lang={lang} />;
-      case 'agenda':    return <AgendaPanel now={now} upcomingEvents={upcomingEvents} onAddLocalEvent={handleAddLocalEvent} onDeleteLocalEvent={deleteLocalEvent} lang={lang} />;
+      case 'agenda':    return <AgendaPanel now={now} upcomingEvents={upcomingEvents} agendaItems={agendaItems} onAddLocalEvent={handleAddLocalEvent} onDeleteLocalEvent={deleteLocalEvent} lang={lang} />;
       case 'tareas':    return <TareasPanel tasks={tasks} setTasks={setTasks} onDelete={i => {
         const t = tasks[i];
         if (t?.due) clearNotice('t:' + t.t + ':' + t.due);
@@ -973,6 +989,7 @@ export default function App() {
     alwaysOnTop, setAlwaysOnTop, autoHide, setAutoHide,
     weatherCity, setWeatherCity, githubUser, setGithubUser,
     meetingMode, setMeetingMode, systemAlerts, setSystemAlerts,
+    quiet, setQuiet,
     monitors, monitorIndex, setMonitorIndex,
     lang, setLang,
     profiles, saveProfile, applyProfile, resetProfile,
@@ -1044,6 +1061,15 @@ export default function App() {
           <span className="grip" data-tauri-drag-region onMouseDown={startDrag} title={tr('Arrastrar barra', 'Drag bar')}>
             <GripVertical size={16} />
           </span>
+          {queued > 0 && (
+            <button className="tile icon queued-badge" onClick={releaseQueued}
+              data-tauri-drag-region="false" onMouseDown={e => e.stopPropagation()}
+              title={tr(`${queued} avisos pendientes`, `${queued} pending alerts`)}
+              aria-label={tr(`${queued} avisos pendientes. Pulsar para mostrarlos.`, `${queued} pending alerts. Click to show them.`)}>
+              <Bell size={16} />
+              <span className="queued-count" aria-hidden="true">{queued}</span>
+            </button>
+          )}
           <button className={'tile icon ' + (listening ? 'listening' : '')} onClick={toggleVoice}
             data-tauri-drag-region="false"
             onMouseDown={e => e.stopPropagation()}
