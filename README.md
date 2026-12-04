@@ -1,4 +1,4 @@
-![Logo de Barra](docs/assets/logo.png) # Barra
+![Barra](docs/assets/logo-header.png)
 
 **Un dock flotante para Windows 10/11 que convive con tu barra de tareas y pone lo que consultas a diario en el borde de la pantalla.**
 
