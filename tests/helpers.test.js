@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  pad, fmtTime, speakTime, norm, taskLabel, notifId, findApp,
+  pad, fmtTime, speakTime, speechText, norm, isScheduleRequest, taskLabel, notifId, findApp,
   parseTaskTime, stripTaskTime, eventInfo, getUpcomingEvents,
   respond, clockParts, weatherCityFrom, dueNotices
 } from '../src/utils/helpers.js';
@@ -20,6 +20,20 @@ test('speakTime omite los minutos en punto', () => {
   assert.equal(speakTime(new Date('2026-12-01T09:00:00')), '9');
   assert.equal(speakTime(new Date('2026-12-01T10:30:00')), '10:30');
   assert.equal(speakTime('fecha rota'), '');
+});
+
+test('speechText quita los minutos en punto antes de hablar', () => {
+  assert.equal(speechText('Lo agendé a las 10:00.'), 'Lo agendé a las 10.');
+  assert.equal(speechText('Lo agendé a las 10 y 0.'), 'Lo agendé a las 10.');
+  assert.equal(speechText('Te veo a las 10 y cero'), 'Te veo a las 10');
+  assert.equal(speechText('Empezamos a las 10:30'), 'Empezamos a las 10:30');
+});
+
+test('isScheduleRequest detecta una cita con fecha aunque no diga «agendar»', () => {
+  assert.equal(isScheduleRequest('Sí, es una ecografía el 19 de abril del 27 a las 8 y 40 horas.'), true);
+  assert.equal(isScheduleRequest('agendar dentista mañana a las 10'), true);
+  assert.equal(isScheduleRequest('¿tengo próximos eventos?'), false);
+  assert.equal(isScheduleRequest('Hola Wem, por favor apunta al siguiente evento.'), false);
 });
 
 test('norm quita acentos', () => {
@@ -115,11 +129,17 @@ test('getUpcomingEvents descarta duplicados y ordena', () => {
   assert.equal(list[0].title, 'Caminata');
 });
 
+test('respond entiende «apunta una tarea»', () => {
+  const r = respond('apunta una tarea: comprar pan', [], '', NOW, null, null, 'es');
+  assert.equal(r.task, 'comprar pan');
+});
+
 test('respond añade tarea en español', () => {
   const r = respond('añadir tarea: dentista mañana a las 10', [], '', NOW, null, null, 'es');
   assert.equal(r.task, 'dentista');
   assert.ok(r.due);
   assert.match(r.text, /, 10\./);
+  assert.match(r.text, /una hora antes/);
 });
 
 test('respond añade tarea en inglés', () => {

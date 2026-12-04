@@ -9,11 +9,16 @@ mod voice;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 #[cfg(windows)]
-use windows::Win32::Foundation::{POINT, RECT};
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{CloseHandle, POINT, RECT};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW,
-    GetWindowRect, GWL_STYLE, SM_CXSCREEN, SM_CYSCREEN,
+    GetWindowRect, GetWindowThreadProcessId, GWL_STYLE, SM_CXSCREEN, SM_CYSCREEN,
+};
+#[cfg(windows)]
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,12 +112,12 @@ async fn ask_ai(prompt: String, context: String, mode: String, lang: Option<Stri
         _ => {
             if lang.as_deref() == Some("en") {
                 format!(
-                    "Your name is Wen and you are Barra's assistant. Be brief and useful. Always answer in English, in at most 4 sentences. If asked your name, say Wen; if asked about the model, say it may change depending on the configuration, without making up figures. Local user data:\n{}",
+                    "Your name is Wen and you are Barra's assistant. Be brief and useful. Always answer in English, in at most 4 sentences. If asked your name, say Wen; if asked about the model, say it may change depending on the configuration, without making up figures. Write times without zero minutes: say 'at 10', never 'at 10:00'. You can add tasks and notes and schedule events in Barra's local calendar: the app saves them for you. The iCal calendar is read-only; do not say you lack write access to tasks or notes. Never claim you have already scheduled an event: if the user only gives you details, ask them to say 'schedule' so the app saves it. Local user data:\n{}",
                     context
                 )
             } else {
                 format!(
-                    "Te llamas Wen y eres la asistente de Barra. Eres breve y útil. Responde siempre en español, en máximo 4 frases. Si te preguntan cómo te llamas, di Wen; si preguntan por el modelo, di que puede cambiar según la configuración, sin inventar cifras. Datos locales del usuario:\n{}",
+                    "Te llamas Wen y eres la asistente de Barra. Eres breve y útil. Responde siempre en español, en máximo 4 frases. Si te preguntan cómo te llamas, di Wen; si preguntan por el modelo, di que puede cambiar según la configuración, sin inventar cifras. Escribe las horas sin minutos cuando sean en punto: di «a las 10», nunca «a las 10:00» ni «y 0». Puedes añadir tareas y notas y agendar eventos en el calendario local de Barra: la app los guarda por ti. El calendario iCal es de solo lectura; no digas que no tienes acceso de escritura a tareas o notas. Nunca afirmes que ya agendaste un evento: si el usuario solo te da datos, pídele que diga «agendar» para que la app lo guarde. Datos locales del usuario:\n{}",
                     context
                 )
             }
@@ -308,6 +313,49 @@ fn get_cursor_position() -> Result<(i32, i32), String> {
     }
 }
 
+#[tauri::command]
+fn get_foreground_app() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.0.is_null() {
+                return Ok(String::new());
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == 0 {
+                return Ok(String::new());
+            }
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+                .map_err(|e| e.to_string())?;
+            if handle.is_invalid() {
+                return Ok(String::new());
+            }
+            let mut buffer = [0u16; 260];
+            let mut length = buffer.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_FORMAT(0),
+                PWSTR(buffer.as_mut_ptr()),
+                &mut length,
+            );
+            let _ = CloseHandle(handle);
+            if ok.is_err() {
+                return Ok(String::new());
+            }
+            let path = String::from_utf16_lossy(&buffer[..length as usize]);
+            let name = path.rsplit(['\\', '/']).next().unwrap_or("").trim().to_string();
+            Ok(name)
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        Ok(String::new())
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -426,6 +474,7 @@ pub fn run() {
             media::get_media_info,
             media::media_control,
             get_cursor_position,
+            get_foreground_app,
             get_installed_modules,
             is_fullscreen_active,
             autostart::is_autostart_enabled,

@@ -10,7 +10,7 @@ import { MODULES, DEFAULT_WIDGETS } from './modules.js';
 import { buildAgendaItems } from './utils/agenda.js';
 import { getLanguage, setLanguage, t } from './i18n/index.js';
 import {
-  pad, fmtTime, speakTime, norm, load, save, findApp,
+  pad, fmtTime, speakTime, norm, isScheduleRequest, load, save, findApp,
   clockParts, eventInfo,
   speakText, onSpeechState, parseTaskTime, stripTaskTime,
   respond, taskLabel, notifyNow, weatherCityFrom,
@@ -25,6 +25,7 @@ import { useGithub } from './hooks/useGithub.js';
 import { useAiLimits } from './hooks/useAiLimits.js';
 import { useProactive } from './hooks/useProactive.js';
 import { useProfiles } from './hooks/useProfiles.js';
+import { useScreenTime } from './hooks/useScreenTime.js';
 import { useAssistantMemory } from './hooks/useAssistantMemory.js';
 
 import ChatPanel from './components/panels/ChatPanel.jsx';
@@ -73,7 +74,13 @@ const CHAT_MAX = 80;
 export default function App() {
   // ── Prefs ──
   const [edge, setEdge]     = useState(() => load('edge', 'top'));
-  const [theme, setTheme]   = useState(() => load('theme', 'dark'));
+  const [theme, setTheme]   = useState(() => {
+    const saved = load('theme', 'dark');
+    return ['dark', 'light', 'system'].includes(saved) ? saved : 'dark';
+  });
+  const [systemLight, setSystemLight] = useState(() =>
+    typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+  );
   const [lang, setLang]     = useState(() => getLanguage());
   const [hoverTip, setHoverTip] = useState('');
   const [size, setSize]     = useState(() => load('size', 'm'));
@@ -152,6 +159,7 @@ export default function App() {
     [now, upcomingEvents, tasks, aiLimits, lang]
   );
   const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets, lang);
+  const screenTime = useScreenTime(30000, lang);
   const { memory, setName, remember, greeting } = useAssistantMemory(lang);
 
 
@@ -205,6 +213,17 @@ export default function App() {
   }, []);
   useEffect(() => { (async () => { try { if (!(await isPermissionGranted())) await requestPermission(); } catch {} })(); }, []);
   useEffect(() => { const h = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(h); }, []);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const query = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = e => setSystemLight(e.matches);
+    if (query.addEventListener) query.addEventListener('change', onChange);
+    else query.addListener(onChange);
+    return () => {
+      if (query.removeEventListener) query.removeEventListener('change', onChange);
+      else query.removeListener(onChange);
+    };
+  }, []);
   useEffect(() => {
     const clear = () => { clearTimeout(speakingTimerRef.current); speakingTimerRef.current = null; };
     const off = onSpeechState(on => {
@@ -638,14 +657,14 @@ export default function App() {
     const c = clockParts(new Date(), lang), e = eventInfo(new Date(), nextEvent, lang);
     const pend = tasks.filter(t => !t.done).map(x => taskLabel(x, lang));
     const locale = en ? 'en-GB' : 'es-ES';
-    const evs = upcomingEvents.slice(0, 5).map(ev => `${ev.title} (${new Date(ev.start).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })})`).join(', ');
+    const evs = upcomingEvents.slice(0, 5).map(ev => `${ev.title} (${new Date(ev.start).toLocaleDateString(locale, { dateStyle: 'short' })}, ${speakTime(ev.start, lang)})`).join(', ');
     const w = weather && !weather.error && weather.code != null
       ? { ...weather, desc: describeWeather(weather.code, lang) }
       : weather;
     if (en) {
-      return `Local time: ${c.time} (${c.date}). ISO date: ${new Date().toISOString()}.\nNext event: ${e.label} at ${e.hour} (${e.wait}).\nUpcoming events: ${evs || 'none'}.\nPending tasks: ${pend.length ? pend.join(', ') : 'none'}.\nNotes: ${notes.split('\n').filter(Boolean).join(' | ') || 'no notes'}.\nWeather: ${w && !w.error ? `${w.temp}° ${w.desc} in ${w.city}` : 'no data'}.\nNote: if the user asks to schedule something in the general chat, do not claim you scheduled it yourself.`;
+      return `Local time: ${c.time} (${c.date}). ISO date: ${new Date().toISOString().slice(0, 10)}.\nNext event: ${e.label} at ${e.hour} (${e.wait}).\nUpcoming events: ${evs || 'none'}.\nPending tasks: ${pend.length ? pend.join(', ') : 'none'}.\nNotes: ${notes.split('\n').filter(Boolean).join(' | ') || 'no notes'}.\nWeather: ${w && !w.error ? `${w.temp}° ${w.desc} in ${w.city}` : 'no data'}.\nIf asked to schedule something, the app saves it in Barra's local calendar. Do not say you lack write access, and never claim you already scheduled it: ask the user to say 'schedule'.`;
     }
-    return `Hora local: ${c.time} (${c.date}). Fecha ISO: ${new Date().toISOString()}.\nPróximo evento: ${e.label} a las ${e.hour} (${e.wait}).\nEventos próximos: ${evs || 'ninguno'}.\nTareas pendientes: ${pend.length ? pend.join(', ') : 'ninguna'}.\nNotas: ${notes.split('\n').filter(Boolean).join(' | ') || 'sin notas'}.\nClima: ${w && !w.error ? `${w.temp}° ${w.desc} en ${w.city}` : 'sin datos'}.\nNota: si te piden agendar algo y estás en chat general, no digas que lo agendaste tú solo.`;
+    return `Hora local: ${c.time} (${c.date}). Fecha ISO: ${new Date().toISOString().slice(0, 10)}.\nPróximo evento: ${e.label} a las ${e.hour} (${e.wait}).\nEventos próximos: ${evs || 'ninguno'}.\nTareas pendientes: ${pend.length ? pend.join(', ') : 'ninguna'}.\nNotas: ${notes.split('\n').filter(Boolean).join(' | ') || 'sin notas'}.\nClima: ${w && !w.error ? `${w.temp}° ${w.desc} en ${w.city}` : 'sin datos'}.\nSi te piden agendar algo, la app lo guarda en el calendario local de Barra. No digas que no tienes acceso de escritura y nunca afirmes que ya lo agendaste: pide que diga «agendar».`;
   }, [tasks, notes, nextEvent, upcomingEvents, weather, lang]);
 
   const handleBarCommand = useCallback(text => {
@@ -759,9 +778,7 @@ export default function App() {
         return await finish(answer);
       }
 
-      const isQuery = /(qué|que|cual|cuál|tengo|próximo|proximo|hay|ver|lista|dime)\b/i.test(t);
-      const isSchedule = /(agend|agente|agendarme|agendame|crear evento|añadir evento|poner en el calendario|programar|ponme.*cita|ponme.*reun|nueva cita|nuevo evento)/i.test(t)
-        || (!isQuery && /\b(cita|reunión|reunion|evento)\b/i.test(t) && /(mañana|hoy|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo|a las|las \d|\d{1,2}\/\d{1,2})/i.test(t));
+      const isSchedule = isScheduleRequest(t);
 
       if (isSchedule) {
         let evTitle = '', evStart = null;
@@ -797,8 +814,8 @@ export default function App() {
             const added = handleAddLocalEvent(evTitle, evStart);
             answer = added
               ? tr(
-                  `He agendado «${evTitle}» para el ${new Date(evStart).toLocaleDateString('es-ES', { dateStyle: 'full' })}, ${speakTime(evStart, lang)}. Ya aparece en tu módulo Eventos y te avisaré 1 h antes.`,
-                  `I scheduled “${evTitle}” for ${new Date(evStart).toLocaleDateString('en-GB', { dateStyle: 'full' })}, ${speakTime(evStart, lang)}. It is now in your Events module and I will remind you 1 h before.`
+                  `He agendado «${evTitle}» para el ${new Date(evStart).toLocaleDateString('es-ES', { dateStyle: 'full' })}, ${speakTime(evStart, lang)}. Ya aparece en tu módulo Eventos y te avisaré una hora antes.`,
+                  `I scheduled “${evTitle}” for ${new Date(evStart).toLocaleDateString('en-GB', { dateStyle: 'full' })}, ${speakTime(evStart, lang)}. It is now in your Events module and I will remind you one hour before.`
                 )
               : tr(`«${evTitle}» ya está en tu calendario. No lo he duplicado.`, `“${evTitle}” is already in your calendar. I did not duplicate it.`);
           }
@@ -836,8 +853,8 @@ export default function App() {
         } catch {}
         answer = taskDue
           ? tr(
-              `Añadida: «${taskTitle}» para el ${new Date(taskDue).toLocaleDateString('es-ES', { dateStyle: 'medium' })}, ${speakTime(taskDue, lang)}. Te avisaré 1 h antes.`,
-              `Added: “${taskTitle}” for ${new Date(taskDue).toLocaleDateString('en-GB', { dateStyle: 'medium' })}, ${speakTime(taskDue, lang)}. I will remind you 1 h before.`
+              `Añadida: «${taskTitle}» para el ${new Date(taskDue).toLocaleDateString('es-ES', { dateStyle: 'medium' })}, ${speakTime(taskDue, lang)}. Te avisaré una hora antes.`,
+              `Added: “${taskTitle}” for ${new Date(taskDue).toLocaleDateString('en-GB', { dateStyle: 'medium' })}, ${speakTime(taskDue, lang)}. I will remind you one hour before.`
             )
           : tr(`Añadida: «${taskTitle}». Sin hora, no hay aviso.`, `Added: “${taskTitle}”. No time, so no reminder.`);
       } else if (!local.task && !local.note && aiConfig.api_key.trim()) {
@@ -856,6 +873,13 @@ export default function App() {
                   : `\nNo he podido localizar «${askedCity}» en el servicio meteorológico. Dilo así, sin decir que no tienes acceso al clima, y no inventes cifras.`)
               : '';
           answer = await askAi({ prompt: t, context: buildContext() + extra, mode: 'chat', lang });
+          // El modelo puede afirmar que agendó algo sin que la app lo haya guardado.
+          if (/(?:he agendado|agendé|agendado|I(?:'ve)? scheduled)/i.test(answer)) {
+            answer = tr(
+              'No lo he agendado todavía. Dime «agendar» con el título y la hora y lo guardo en tu calendario local.',
+              "I haven't scheduled it yet. Say 'schedule' with the title and time and I'll save it in your local calendar."
+            );
+          }
         }
         catch { answer = tr('No pude conectar con la API. ', 'Could not reach the API. ') + local.text; }
       }
@@ -964,7 +988,11 @@ export default function App() {
     switch (panel) {
       case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!String(aiConfig.api_key || '').trim()} speaking={speaking} lang={lang} memory={memory} onForget={() => setName('')} />;
       case 'musica':    return <MusicaPanel media={media} onControl={controlMedia} lang={lang} />;
-      case 'sistema':   return <SistemaPanel stats={stats} lang={lang} />;
+      case 'sistema':   return <SistemaPanel stats={stats} lang={lang}
+        alwaysOnTop={alwaysOnTop} setAlwaysOnTop={setAlwaysOnTop}
+        autoHide={autoHide} setAutoHide={setAutoHide}
+        systemAlerts={systemAlerts} setSystemAlerts={setSystemAlerts}
+        quiet={quiet} setQuiet={setQuiet} screenTime={screenTime} />;
       case 'agenda':    return <AgendaPanel now={now} upcomingEvents={upcomingEvents} agendaItems={agendaItems} onAddLocalEvent={handleAddLocalEvent} onDeleteLocalEvent={deleteLocalEvent} lang={lang} />;
       case 'tareas':    return <TareasPanel tasks={tasks} setTasks={setTasks} onDelete={i => {
         const t = tasks[i];
@@ -1010,9 +1038,10 @@ export default function App() {
     : tr('Asistente de voz (Alt+M)', 'Voice assistant (Alt+M)');
   const addModulesLabel = tr('Añadir / quitar módulos', 'Add / remove modules');
   const settingsLabel = tr('Ajustes de la barra', 'Bar settings');
+  const resolvedTheme = theme === 'system' ? (systemLight ? 'light' : 'dark') : theme;
 
   return (
-    <main className={'app ' + (theme === 'light' ? 'light ' : '') + (size === 's' ? 'size-s ' : '') + (size === 'l' ? 'size-l ' : '')} data-edge={edge}>
+    <main className={'app ' + (resolvedTheme === 'light' ? 'light ' : '') + (size === 's' ? 'size-s ' : '') + (size === 'l' ? 'size-l ' : '')} data-edge={edge}>
       <h1 className="sr-only">Barra</h1>
       <div className="wrap" style={edge === 'top' ? { top: 0 } : { bottom: 0 }}>
         <AnimatePresence mode="wait">

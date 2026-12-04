@@ -1548,3 +1548,26 @@ a:focus-visible {
   line-height: 15px;
   text-align: center;
 }
+
+/* Alto contraste de Windows: deja que el sistema mande en color y borde. */
+@media (forced-colors: active) {
+  button, input, select, textarea, .tile, .panel, .modal, .dock {
+    border: 1px solid CanvasText !important;
+    color: CanvasText !important;
+    background: Canvas !important;
+    box-shadow: none !important;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+
+  .opt.sel, .tile.active, .cal .today {
+    border-color: Highlight !important;
+    color: Highlight !important;
+  }
+}

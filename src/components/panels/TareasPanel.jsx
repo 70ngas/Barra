@@ -18,7 +18,7 @@ export default function TareasPanel({ tasks, setTasks, onDelete, lang }) {
       <h2>
         <CheckSquare size={18} color="var(--accent)" /> {en ? 'Tasks' : 'Tareas'}
       </h2>
-      <div className="sub">{en ? 'Saved on this device · reminder 1 h before' : 'Se guardan en este equipo · aviso 1 h antes'}</div>
+      <div className="sub">{en ? 'Saved on this device · reminder one hour before' : 'Se guardan en este equipo · aviso una hora antes'}</div>
       {tasks.length === 0 && <div className="sub">{en ? 'No pending tasks. Add one below.' : 'Sin tareas pendientes. Añade una abajo.'}</div>}
       <div>
         {tasks.map((t, i) => (
