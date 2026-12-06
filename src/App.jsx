@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from '@tauri-apps/api/window';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GripVertical, Mic, Square, Type, Plus, Settings, X, Trash2, Bell } from 'lucide-react';
+import { GripVertical, Mic, Square, Type, Plus, Settings, X, Trash2, Bell, ArrowDownToLine } from 'lucide-react';
 
 import { MODULES, DEFAULT_WIDGETS } from './modules.js';
 import { buildAgendaItems } from './utils/agenda.js';
@@ -27,6 +27,7 @@ import { useProactive } from './hooks/useProactive.js';
 import { useProfiles } from './hooks/useProfiles.js';
 import { useScreenTime } from './hooks/useScreenTime.js';
 import { useAssistantMemory } from './hooks/useAssistantMemory.js';
+import { useUpdater } from './hooks/useUpdater.js';
 
 import ChatPanel from './components/panels/ChatPanel.jsx';
 import MusicaPanel from './components/panels/MusicaPanel.jsx';
@@ -153,6 +154,14 @@ export default function App() {
   const { city: weatherCity, setCity: setWeatherCity, weather } = useWeather();
   const { user: githubUser, setUser: setGithubUser, events: ghEvents, recent: ghRecent, error: ghError, label: ghLabel } = useGithub(lang);
   const { limits: aiLimits, error: limitsError } = useAiLimits();
+  const updater = useUpdater();
+  const updateNoticed = useRef('');
+  useEffect(() => {
+    if (updater.status !== 'available' || !updater.version) return;
+    if (updateNoticed.current === updater.version) return;
+    updateNoticed.current = updater.version;
+    showToast(tr(`Barra ${updater.version} disponible: pulsa la flecha para actualizar`, `Barra ${updater.version} available: click the arrow to update`));
+  }, [updater.status, updater.version, showToast, tr]);
   const { queued, releaseQueued } = useProactive({ now, tasks, events: upcomingEvents, aiLimits, weather, quiet, lang });
   const agendaItems = useMemo(
     () => buildAgendaItems({ now, events: upcomingEvents, tasks, aiLimits, lang }),
@@ -1030,7 +1039,8 @@ export default function App() {
         showToast(next ? tr('Barra se iniciará con Windows', 'Barra will start with Windows') : tr('Barra ya no se iniciará con Windows', 'Barra will no longer start with Windows'));
       } catch (e) { showToast(tr('No se pudo cambiar el arranque: ', 'Could not change startup: ') + (e?.message || e)); }
     },
-    aiModels, aiModelsError, onLoadModels: loadAiModels
+    aiModels, aiModelsError, onLoadModels: loadAiModels,
+    updater
   };
 
   const voiceLabel = listening
@@ -1190,6 +1200,16 @@ export default function App() {
           </div>
           <div className="sep" data-tauri-drag-region />
           <div className="dock-actions">
+            {updater.available && (
+              <button className={'ctrl update' + (updater.status !== 'available' ? ' busy' : '')}
+                title={updater.version ? tr(`Actualizar a ${updater.version}`, `Update to ${updater.version}`) : tr('Actualizar', 'Update')}
+                aria-label={updater.version ? tr(`Actualizar a ${updater.version}`, `Update to ${updater.version}`) : tr('Actualizar', 'Update')}
+                disabled={updater.status !== 'available'}
+                onClick={() => updater.install()}>
+                <ArrowDownToLine size={16} />
+                {updater.status === 'downloading' && <span className="update-pct">{updater.progress}%</span>}
+              </button>
+            )}
             <button className="ctrl" title={addModulesLabel} aria-label={addModulesLabel} aria-haspopup="dialog" onClick={() => { setPicker(true); setPanel(null); }}>
               <Plus size={16} />
             </button>
