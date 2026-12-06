@@ -511,6 +511,29 @@ body {
   box-shadow: 0 0 12px -2px var(--accent-glow);
 }
 
+/* Botón de actualización en la barra */
+.ctrl.update {
+  position: relative;
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 12px -2px var(--accent-glow);
+}
+
+.ctrl.update:disabled {
+  cursor: progress;
+  opacity: 0.9;
+}
+
+.update-pct {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  font-size: 9px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
 /* Panel Popover */
 .panel {
   position: relative;

@@ -13,6 +13,8 @@ ai.json
 calendar.json
 selected_modules.txt
 *.log
+src-tauri/updater.key
+src-tauri/updater.key.pub
 
 # Documentos de uso local
 COMANDOS.txt

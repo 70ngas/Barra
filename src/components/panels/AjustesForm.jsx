@@ -14,7 +14,8 @@ export default function AjustesForm({
   autostart, setAutostart,
   monitors, monitorIndex, setMonitorIndex,
   lang, setLang,
-  profiles, saveProfile, applyProfile, resetProfile
+  profiles, saveProfile, applyProfile, resetProfile,
+  updater
 }) {
   const L = key => t(lang, key);
   const en = lang === 'en';
@@ -196,6 +197,31 @@ export default function AjustesForm({
         <option value="gl">Galego (gl)</option>
       </select>
       <div className="foot"><button onClick={onLoadModels}>{L('loadModels')}</button></div>
+
+      <p><strong>{en ? 'Updates' : 'Actualizaciones'}</strong></p>
+      <div className="aihint" role="status" aria-live="polite">
+        {en ? `Installed version ${updater.currentVersion || '—'}` : `Versión instalada ${updater.currentVersion || '—'}`}
+        {updater.status === 'checking' && (en ? ' · checking…' : ' · comprobando…')}
+        {updater.status === 'uptodate' && (en ? ' · up to date' : ' · al día')}
+        {updater.status === 'available' && (en ? ` · ${updater.version} available` : ` · ${updater.version} disponible`)}
+        {updater.status === 'downloading' && (en ? ` · downloading ${updater.progress}%` : ` · descargando ${updater.progress}%`)}
+        {updater.status === 'installing' && (en ? ' · installing, Barra will restart' : ' · instalando, Barra se reiniciará')}
+        {updater.status === 'error' && (en ? ' · could not check' : ' · no se pudo comprobar')}
+      </div>
+      <div className="foot">
+        <button onClick={() => updater.check()}
+          disabled={updater.status === 'checking' || updater.status === 'downloading' || updater.status === 'installing'}>
+          {en ? 'Check for updates' : 'Buscar actualizaciones'}
+        </button>
+        {updater.status === 'available' && (
+          <button onClick={() => updater.install()}>{en ? `Install ${updater.version}` : `Instalar ${updater.version}`}</button>
+        )}
+      </div>
+      {updater.error && (
+        <div className="aihint" role="alert" style={{ color: 'var(--danger)' }}>
+          <span aria-hidden="true">⚠ </span>{updater.error}
+        </div>
+      )}
     </>
   );
 }
