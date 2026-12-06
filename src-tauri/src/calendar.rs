@@ -145,9 +145,9 @@ pub async fn connect_google_calendar() -> Result<String, String> {
     let listener = TcpListener::bind("127.0.0.1:7834")
         .map_err(|e| format!("No se pudo abrir el puerto local: {}", e))?;
     let url = auth_url(&cfg.client_id);
-    let browser = Command::new("cmd")
-        .args(["/C", "start", "", url.as_str()])
-        .spawn();
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/C", "start", "", url.as_str()]);
+    let browser = crate::quiet::hidden(&mut cmd).spawn();
 
     let waiting = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         let (mut stream, _) = listener.accept().map_err(|e| e.to_string())?;

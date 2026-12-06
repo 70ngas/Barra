@@ -3,6 +3,7 @@ mod autostart;
 mod calendar;
 mod media;
 mod monitors;
+mod quiet;
 mod system_stats;
 mod voice;
 

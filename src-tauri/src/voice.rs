@@ -3,19 +3,6 @@ use reqwest::multipart::{Form, Part};
 use serde_json::Value;
 use std::process::Command;
 
-/// Evita que Windows abra una consola visible al lanzar python o powershell.
-#[cfg(windows)]
-fn hidden(cmd: &mut Command) -> &mut Command {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    cmd.creation_flags(CREATE_NO_WINDOW)
-}
-
-#[cfg(not(windows))]
-fn hidden(cmd: &mut Command) -> &mut Command {
-    cmd
-}
-
 #[tauri::command]
 pub async fn transcribe_audio(audio: String) -> Result<String, String> {
     let cfg = crate::load_ai_config();
@@ -255,7 +242,7 @@ fn synth_to_mp3(text: &str) -> Result<std::path::PathBuf, String> {
         "--write-media", mp3_s,
         "--no-progress",
     ]);
-    hidden(&mut py);
+    crate::quiet::hidden(&mut py);
     let generated = py
         .status()
         .map_err(|e| format!("No se pudo ejecutar edge-tts: {}", e))?;
@@ -290,7 +277,7 @@ pub fn speak_external(text: String) -> Result<(), String> {
         "-Command",
         &format!("Start-Process -FilePath '{}'", mp3.display()),
     ]);
-    hidden(&mut player);
+    crate::quiet::hidden(&mut player);
     player
         .spawn()
         .map_err(|e| e.to_string())?;
