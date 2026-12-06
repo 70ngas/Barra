@@ -4,15 +4,16 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white), ![Tauri](https://img.shields.io/badge/Tauri-2.12-24C8DB?logo=tauri&logoColor=white), ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white), ![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white), [![Stars](https://img.shields.io/github/stars/70ngas/Barra?style=social)](https://github.com/70ngas/Barra/stargazers) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-Descarga el instalador (`Barra_0.5.2_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
+Descarga el instalador (`Barra_0.6.1_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
 
 ![Vista de Barra con sus módulos](docs/assets/hero.png)
 
 ## English
 
 Barra is a floating dock for Windows 10/11 that lives alongside your taskbar and puts what you check every day at the edge of your screen: Wen, its AI assistant, voice dictation, music controls, system stats, calendar, tasks, notes, weather and more. Interface in Spanish and English. No account, no telemetry — everything runs locally.
+It updates itself: when a new release is out, an arrow appears in the bar and a button in Settings → Updates.
 
-Download the installer (`Barra_0.5.2_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
+Download the installer (`Barra_0.6.1_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
 
 ## ¿Qué es?
 
@@ -23,6 +24,10 @@ Los módulos muestran información **en vivo** y se pueden añadir, quitar y reo
 Su asistente, **Wen**, tiene cara animada en el dock y en su panel, memoria local — recuerda tu nombre y saluda según la hora, tus tareas y tus próximos eventos — y responde por voz y por chat.
 ![Wen in action](docs/assets/wen-demo-en.gif)
 Wen in action: she listens, reminds you and keeps you on track — at the edge of your screen.
+
+## Novedades en la 0.6.1
+
+- **Actualizaciones automáticas:** cuando hay una versión nueva en GitHub, aparece una flecha en la barra y un botón en **Ajustes → Actualizaciones**. Se instala encima sin perder la configuración.
 
 ## Novedades en la 0.5.2
 
@@ -57,6 +62,7 @@ Wen in action: she listens, reminds you and keeps you on track — at the edge o
 - **Siempre visible** y **auto-ocultar** al alejar el cursor.
 - Se oculta cuando otra aplicación va a pantalla completa.
 - **Atajos globales:** Alt+Espacio (Asistente), Alt+B (Buscador), Alt+P (Enfoque) y Alt+M (micrófono).
+- **Actualizaciones automáticas:** una flecha en la barra y un botón en **Ajustes → Actualizaciones** avisan cuando hay una versión nueva en GitHub.
 - Icono en la **bandeja del sistema** (mostrar/ocultar, ajustes y salir), arranque automático con Windows y soporte **multi-monitor**.
 - Modo compacto por módulo.
 - Proveedor de IA **genérico**: clave, URL base y modelos detectados desde `/models`.
@@ -72,7 +78,7 @@ Wen in action: she listens, reminds you and keeps you on track — at the edge o
 
 ## Instalación
 
-1. Descarga el instalador (`Barra_0.5.2_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
+1. Descarga el instalador (`Barra_0.6.1_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
 2. Ejecútalo: se instala para el usuario actual, sin necesidad de administrador.
 3. El asistente te permite **elegir los módulos** antes de terminar.
 4. Abre Barra desde el menú Inicio o el acceso directo del escritorio.
