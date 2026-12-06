@@ -3,6 +3,19 @@ use reqwest::multipart::{Form, Part};
 use serde_json::Value;
 use std::process::Command;
 
+/// Evita que Windows abra una consola visible al lanzar python o powershell.
+#[cfg(windows)]
+fn hidden(cmd: &mut Command) -> &mut Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW)
+}
+
+#[cfg(not(windows))]
+fn hidden(cmd: &mut Command) -> &mut Command {
+    cmd
+}
+
 #[tauri::command]
 pub async fn transcribe_audio(audio: String) -> Result<String, String> {
     let cfg = crate::load_ai_config();
@@ -232,16 +245,18 @@ fn synth_to_mp3(text: &str) -> Result<std::path::PathBuf, String> {
     let mp3_s = mp3.to_str().ok_or("ruta de audio no válida")?;
     let rate_arg = format!("--rate={}", rate);
     let pitch_arg = format!("--pitch={}", pitch);
-    let generated = Command::new("python")
-        .args([
-            "-m", "edge_tts", "--voice", voice.as_str(),
-            rate_arg.as_str(),
-            pitch_arg.as_str(),
-            "--volume=+0%",
-            "-f", txt_s,
-            "--write-media", mp3_s,
-            "--no-progress",
-        ])
+    let mut py = Command::new("python");
+    py.args([
+        "-m", "edge_tts", "--voice", voice.as_str(),
+        rate_arg.as_str(),
+        pitch_arg.as_str(),
+        "--volume=+0%",
+        "-f", txt_s,
+        "--write-media", mp3_s,
+        "--no-progress",
+    ]);
+    hidden(&mut py);
+    let generated = py
         .status()
         .map_err(|e| format!("No se pudo ejecutar edge-tts: {}", e))?;
     let _ = std::fs::remove_file(&txt);
@@ -269,12 +284,14 @@ pub fn speak(text: String) -> Result<String, String> {
 #[tauri::command]
 pub fn speak_external(text: String) -> Result<(), String> {
     let mp3 = synth_to_mp3(&text)?;
-    Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            &format!("Start-Process -FilePath '{}'", mp3.display()),
-        ])
+    let mut player = Command::new("powershell");
+    player.args([
+        "-NoProfile",
+        "-Command",
+        &format!("Start-Process -FilePath '{}'", mp3.display()),
+    ]);
+    hidden(&mut player);
+    player
         .spawn()
         .map_err(|e| e.to_string())?;
     Ok(())
