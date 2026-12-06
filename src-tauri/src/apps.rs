@@ -65,8 +65,9 @@ pub fn list_apps() -> Vec<AppEntry> {
 pub fn open_app(path: String) -> Result<(), String> {
     #[cfg(windows)]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", path.as_str()])
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", "", path.as_str()]);
+        crate::quiet::hidden(&mut cmd)
             .spawn()
             .map_err(|e| e.to_string())?;
         Ok(())
