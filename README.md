@@ -43,7 +43,7 @@ Wen in action: she listens, reminds you and keeps you on track — at the edge o
 | **Asistente (Wen)** | Chat con cualquier API compatible con OpenAI, con tus datos locales como contexto. Cara animada, memoria local y acciones por voz. |
 | **Voz** | Dictado por micrófono y respuesta hablada con voz natural (Elvira, Edge TTS). Grabación de hasta 15 s. |
 | **Música** | Control global de reproducción mediante Windows SMTC (Spotify, Edge, VLC…). |
-| **Sistema** | CPU, RAM y GPU reales, con alerta si se superan los umbrales. Controles rápidos y tiempo de pantalla por aplicación. |
+| **Sistema** | CPU, RAM y GPU reales, con alerta si se superan los umbrales. Controles rápidos. |
 | **Eventos** | Calendario iCal + eventos locales, con avisos 1 hora antes. |
 | **Tareas** | Lista de pendientes con fecha, hora y recordatorio. |
 | **Notas** | Texto libre guardado en el equipo. |

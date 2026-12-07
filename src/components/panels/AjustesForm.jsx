@@ -1,6 +1,8 @@
 import React from 'react';
 import { Settings } from 'lucide-react';
 import { LANGS, t } from '../../i18n/index.js';
+import { localizeError } from '../../utils/errors.js';
+import { TimeSelects } from '../DateTimeField.jsx';
 
 export default function AjustesForm({
   edge, setEdge, size, setSize, theme, setTheme,
@@ -123,10 +125,10 @@ export default function AjustesForm({
       </div>
       <div className="quiet-times">
         <label>{en ? 'From' : 'Desde'}
-          <input type="time" value={quiet.start} aria-label={en ? 'Quiet start' : 'Inicio del silencio'} onChange={e => setQuiet(q => ({ ...q, start: e.target.value }))} />
+          <TimeSelects value={quiet.start} onChange={v => setQuiet(q => ({ ...q, start: v }))} lang={lang} />
         </label>
         <label>{en ? 'To' : 'Hasta'}
-          <input type="time" value={quiet.end} aria-label={en ? 'Quiet end' : 'Fin del silencio'} onChange={e => setQuiet(q => ({ ...q, end: e.target.value }))} />
+          <TimeSelects value={quiet.end} onChange={v => setQuiet(q => ({ ...q, end: v }))} lang={lang} />
         </label>
       </div>
 
@@ -151,7 +153,7 @@ export default function AjustesForm({
       <input type="text" placeholder={L('baseUrl')} aria-label={L('baseUrl')} value={aiConfig.base_url} onChange={e => setAiConfig(c => ({ ...c, base_url: e.target.value }))} />
       <div className="aihint">{L('models')}</div>
       <div className="foot"><button onClick={onSaveAi}>{L('saveAi')}</button></div>
-      {aiModelsError && <div className="aihint" role="alert" style={{ color: 'var(--danger)' }}><span aria-hidden="true">⚠ </span>{L('error')}: {aiModelsError}</div>}
+      {aiModelsError && <div className="aihint" role="alert" style={{ color: 'var(--danger)' }}><span aria-hidden="true">⚠ </span>{L('error')}: {localizeError(aiModelsError, lang)}</div>}
       <select aria-label={L('models')} value={aiConfig.model} onChange={e => setAiConfig(c => ({ ...c, model: e.target.value }))}>
         <option value="">— {en ? 'choose model' : 'elegir modelo'} —</option>
         {(aiModels || []).map(m => <option key={m} value={m}>{m}</option>)}
@@ -171,8 +173,8 @@ export default function AjustesForm({
       <div className="aihint">{en ? 'Voice and rhythm for spoken replies' : 'Voz y ritmo de las respuestas habladas'}</div>
       <select aria-label={en ? 'Voice' : 'Voz'} value={aiConfig.tts_voice || 'es-ES-XimenaNeural'} onChange={e => setAiConfig(c => ({ ...c, tts_voice: e.target.value }))}>
         <option value="es-ES-XimenaNeural">Ximena · natural</option>
-        <option value="es-ES-ElviraNeural">Elvira · cálida</option>
-        <option value="es-ES-AlvaroNeural">Álvaro · grave</option>
+        <option value="es-ES-ElviraNeural">{en ? 'Elvira · warm' : 'Elvira · cálida'}</option>
+        <option value="es-ES-AlvaroNeural">{en ? 'Álvaro · deep' : 'Álvaro · grave'}</option>
       </select>
       <select aria-label={en ? 'Speech rate' : 'Ritmo de la voz'} value={aiConfig.tts_rate || '-8%'} onChange={e => setAiConfig(c => ({ ...c, tts_rate: e.target.value }))}>
         <option value="-15%">{en ? 'Calm' : 'Tranquilo'}</option>

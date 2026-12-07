@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Search } from 'lucide-react';
+import { localizeError } from '../../utils/errors.js';
 
 export default function BuscadorPanel({ apps, onToast, lang }) {
   const en = lang === 'en';
@@ -12,7 +13,7 @@ export default function BuscadorPanel({ apps, onToast, lang }) {
       await invoke('open_app', { path: app.path });
       onToast?.((en ? 'Opening ' : 'Abriendo ') + app.name);
     } catch (e) {
-      onToast?.((en ? 'Could not open: ' : 'No se pudo abrir: ') + (e?.message || e));
+      onToast?.((en ? 'Could not open: ' : 'No se pudo abrir: ') + localizeError(e?.message || e, lang));
     }
   };
 

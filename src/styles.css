@@ -1572,6 +1572,174 @@ a:focus-visible {
   text-align: center;
 }
 
+/* Campos de fecha y hora propios (localizados por la app, no por Windows). */
+.dt-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dt-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dt-date {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-highlight);
+  border-radius: 11px;
+  background: var(--input-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dt-date span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dt-date.open,
+.dt-date:focus-visible {
+  border-color: var(--accent);
+}
+
+.dt-row select {
+  margin-bottom: 0;
+  padding: 8px 6px;
+}
+
+.dt-colon {
+  color: var(--muted);
+}
+
+.dt-clear {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dt-clear:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.dt-cal {
+  border: 1px solid var(--border-highlight);
+  border-radius: 12px;
+  background: var(--input-bg);
+  padding: 8px;
+}
+
+.dt-cal-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
+.dt-cal-head strong {
+  flex: 1;
+  text-align: center;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.dt-cal-head button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 2px 5px;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.dt-cal-head button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.dt-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.dt-wd {
+  text-align: center;
+  font-size: 10px;
+  color: var(--muted);
+  padding: 2px 0;
+}
+
+.dt-day {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 4px 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.dt-day:hover {
+  background: var(--hover);
+}
+
+.dt-day.today {
+  outline: 1px solid var(--accent-glow);
+}
+
+.dt-day.sel {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.time-selects {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.time-selects select {
+  border: 1px solid var(--border-highlight);
+  border-radius: 9px;
+  background: var(--input-bg);
+  color: var(--text);
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+  color-scheme: dark;
+}
+
+.time-selects select:focus {
+  border-color: var(--accent);
+}
+
+.light .time-selects select {
+  color-scheme: light;
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
 /* Alto contraste de Windows: deja que el sistema mande en color y borde. */
 @media (forced-colors: active) {
   button, input, select, textarea, .tile, .panel, .modal, .dock {

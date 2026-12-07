@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CalendarClock, Trash2 } from 'lucide-react';
 import { eventInfo } from '../../utils/helpers';
+import DateTimeField from '../DateTimeField.jsx';
 
 const KINDS = [
   ['evento', 'Evento', 'Event'],
@@ -82,8 +83,8 @@ export default function AgendaPanel({
           if (e.key === 'Enter') add();
         }}
       />
+      <DateTimeField value={start} onChange={setStart} lang={lang} />
       <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-        <input type="datetime-local" value={start} onChange={e => setStart(e.target.value)} style={{ flex: 1, minWidth: 0 }} aria-label={en ? 'Start' : 'Inicio'} />
         <select value={kind} onChange={e => setKind(e.target.value)} aria-label={en ? 'Type of date' : 'Tipo de fecha'}>
           {KINDS.map(([value, es, labelEn]) => (
             <option key={value} value={value}>{en ? labelEn : es}</option>

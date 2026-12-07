@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CheckSquare, Trash2 } from 'lucide-react';
+import DateTimeField from '../DateTimeField.jsx';
 
 export default function TareasPanel({ tasks, setTasks, onDelete, lang }) {
   const en = lang === 'en';
@@ -55,7 +56,7 @@ export default function TareasPanel({ tasks, setTasks, onDelete, lang }) {
         }}
       />
       <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-        <input type="datetime-local" value={due} onChange={e => setDue(e.target.value)} style={{ flex: 1, minWidth: 0 }} aria-label={en ? 'Due date' : 'Fecha límite'} />
+        <DateTimeField value={due} onChange={setDue} lang={lang} />
         <button className="btn" onClick={add}>
           {en ? 'Add' : 'Añadir'}
         </button>

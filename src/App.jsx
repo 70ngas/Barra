@@ -8,6 +8,7 @@ import { GripVertical, Mic, Square, Type, Plus, Settings, X, Trash2, Bell, Arrow
 
 import { MODULES, DEFAULT_WIDGETS } from './modules.js';
 import { buildAgendaItems } from './utils/agenda.js';
+import { localizeError } from './utils/errors.js';
 import { getLanguage, setLanguage, t } from './i18n/index.js';
 import {
   pad, fmtTime, speakTime, norm, isScheduleRequest, load, save, findApp,
@@ -25,7 +26,6 @@ import { useGithub } from './hooks/useGithub.js';
 import { useAiLimits } from './hooks/useAiLimits.js';
 import { useProactive } from './hooks/useProactive.js';
 import { useProfiles } from './hooks/useProfiles.js';
-import { useScreenTime } from './hooks/useScreenTime.js';
 import { useAssistantMemory } from './hooks/useAssistantMemory.js';
 import { useUpdater } from './hooks/useUpdater.js';
 
@@ -149,7 +149,10 @@ export default function App() {
   const showToast = useCallback(msg => { setToast(msg); setTimeout(() => setToast(''), 2200); }, []);
   const tr = useCallback((es, en) => (getLanguage() === 'en' ? en : es), []);
   const stats = useSystemStats(1500);
-  const { media, controlMedia } = useMedia(showToast, 2000);
+  const { media, controlMedia } = useMedia(
+    msg => showToast(tr('Error multimedia: ', 'Media error: ') + msg),
+    2000
+  );
   const { calConfig, setCalConfig, upcomingEvents, nextEvent, addLocalEvent, deleteLocalEvent } = useCalendar(now, lang);
   const { city: weatherCity, setCity: setWeatherCity, weather } = useWeather();
   const { user: githubUser, setUser: setGithubUser, events: ghEvents, recent: ghRecent, error: ghError, label: ghLabel } = useGithub(lang);
@@ -168,7 +171,6 @@ export default function App() {
     [now, upcomingEvents, tasks, aiLimits, lang]
   );
   const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets, lang);
-  const screenTime = useScreenTime(30000, lang);
   const { memory, setName, remember, greeting } = useAssistantMemory(lang);
 
 
@@ -382,6 +384,9 @@ export default function App() {
     }
   }, [stats, systemAlerts, showToast]);
 
+  // El idioma del documento acompaña a la interfaz (lectores de pantalla y estilos nativos).
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+
   // ── Window init & resize on panel/modal/edge change ──
   const getWindowDims = async () => {
     try {
@@ -391,11 +396,18 @@ export default function App() {
       const screenH = Math.round(m.height / scale);
       const monitorX = Math.round(m.x / scale);
       const monitorY = Math.round(m.y / scale);
-      const width = Math.min(Math.round(screenW - 20), 1600);
+      // Ancho justo para el contenido visible: así la ventana no tapa los iconos del escritorio.
+      let content = 0;
+      document.querySelectorAll('.dock, .panel, .modal').forEach(el => {
+        const w = el.classList.contains('dock') ? el.scrollWidth : el.getBoundingClientRect().width;
+        if (w) content = Math.max(content, w);
+      });
+      const width = Math.min(Math.round(screenW - 20), Math.max(560, Math.ceil(content) + 40));
       const x = monitorX + Math.round((screenW - width) / 2);
       return { width, x, y: monitorY, screenH: monitorY + screenH, bottom: monitorY + screenH };
     } catch {
-      return { width: 1600, x: 0, y: 0, screenH: 900, bottom: 900 };
+      const width = 800;
+      return { width, x: Math.max(0, Math.round(((window.screen?.width || 1600) - width) / 2)), y: 0, screenH: 900, bottom: 900 };
     }
   };
 
@@ -414,11 +426,20 @@ export default function App() {
         await w.setSize(new LogicalSize(width, height));
         await w.setPosition(new LogicalPosition(x, y));
       } catch (e) {
-        if (panel || picker || settings) showToast(tr('No se pudo abrir: ', 'Could not open: ') + (e?.message || e));
+        if (panel || picker || settings) showToast(tr('No se pudo abrir: ', 'Could not open: ') + localizeError(e?.message || e, lang));
       }
     })();
     return () => { cancelled = true; };
-  }, [panel, picker, settings, hoverTip, speaking, edge, monitorIndex]);
+  }, [panel, picker, settings, hoverTip, speaking, edge, monitorIndex, widgets]);
+
+  // ── Controles rápidos exclusivos: normaliza estados antiguos con ambos activos ──
+  // Se conserva la opción más restrictiva (auto-ocultar y horas de silencio).
+  useEffect(() => {
+    if (alwaysOnTop && autoHide) setAlwaysOnTop(false);
+    if (systemAlerts && quiet.enabled) setSystemAlerts(false);
+    // Solo al arrancar; después la exclusividad la aplican los controles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Always on top: solo la alerta de sistema lo fuerza ──
   const effectiveAlwaysOnTop = systemHot ? true : alwaysOnTop;
@@ -456,8 +477,8 @@ export default function App() {
 
   useEffect(() => {
     if (!autoHide) return;
-    const wrap = document.querySelector('.wrap');
-    if (!wrap) return;
+    const dock = document.querySelector('.dock');
+    if (!dock) return;
     const onLeave = () => {
       if (panel || picker || settings || speaking) return;
       clearTimeout(hideTimerRef.current);
@@ -472,14 +493,63 @@ export default function App() {
         } catch {}
       }, 600);
     };
-    wrap.addEventListener('mouseleave', onLeave);
-    wrap.addEventListener('mouseenter', showBar);
+    dock.addEventListener('mouseleave', onLeave);
+    dock.addEventListener('mouseenter', showBar);
     return () => {
-      wrap.removeEventListener('mouseleave', onLeave);
-      wrap.removeEventListener('mouseenter', showBar);
+      dock.removeEventListener('mouseleave', onLeave);
+      dock.removeEventListener('mouseenter', showBar);
       clearTimeout(hideTimerRef.current);
     };
   }, [autoHide, edge, panel, picker, settings, speaking, showBar]);
+
+  // ── Clics a través de la barra: la ventana solo captura el ratón sobre la interfaz ──
+  // Sin esto, el área transparente de la ventana tapa los iconos del escritorio.
+  useEffect(() => {
+    let alive = true;
+    let lastIgnore = null;
+    const tick = async () => {
+      const w = winRef.current;
+      if (!w) return;
+      let overUi = true; // ante cualquier duda, mantener el comportamiento actual
+      try {
+        const pos = await w.outerPosition();
+        const scale = await w.scaleFactor();
+        const [cx, cy] = await invoke('get_cursor_position');
+        const el = document.elementFromPoint((cx - pos.x) / scale, (cy - pos.y) / scale);
+        // Con un panel o modal abierto se captura todo para poder cerrarlo al hacer clic fuera.
+        overUi = !!document.querySelector('.panel, .overlay')
+          || !!(el && el.closest('.dock, .panel, .overlay'));
+      } catch {}
+      if (!alive) return;
+      if (overUi) clearTimeout(hideTimerRef.current);
+      const ignore = !overUi;
+      if (ignore === lastIgnore) return;
+      lastIgnore = ignore;
+      try { await w.setIgnoreCursorEvents(ignore); } catch {}
+    };
+    tick();
+    const h = setInterval(tick, 150);
+    return () => { alive = false; clearInterval(h); };
+  }, []);
+
+  // ── Rechazar arrastres externos de archivos ──
+  // Barra no los usa y un drop accidental podría navegar el webview fuera de la app.
+  // Se filtra por tipo "Files" para no romper el arrastre interno de módulos.
+  useEffect(() => {
+    const external = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+    const onOver = e => {
+      if (!external(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'none';
+    };
+    const onDrop = e => { if (external(e)) e.preventDefault(); };
+    window.addEventListener('dragover', onOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
 
   // Con la barra oculta, detectar el cursor cerca del borde de la pantalla
   useEffect(() => {
@@ -627,7 +697,7 @@ export default function App() {
     try {
       await invoke('save_calendar_ics_url', { url: calConfig.ics_url.trim() });
       showToast(tr('URL iCal guardada', 'iCal URL saved'));
-    } catch (e) { showToast(tr('Error: ', 'Error: ') + (e?.message || e)); }
+    } catch (e) { showToast(tr('Error: ', 'Error: ') + localizeError(e?.message || e, lang)); }
   };
   const loadAiModels = async () => {
     try {
@@ -657,7 +727,7 @@ export default function App() {
       setAiConfig(next);
       showToast(tr('Configuración de IA guardada', 'AI settings saved'));
       await loadAiModels();
-    } catch (e) { showToast(tr('No se pudo guardar: ', 'Could not save: ') + (e?.message || e)); }
+    } catch (e) { showToast(tr('No se pudo guardar: ', 'Could not save: ') + localizeError(e?.message || e, lang)); }
   };
 
   // ── Chat ──
@@ -1001,7 +1071,7 @@ export default function App() {
         alwaysOnTop={alwaysOnTop} setAlwaysOnTop={setAlwaysOnTop}
         autoHide={autoHide} setAutoHide={setAutoHide}
         systemAlerts={systemAlerts} setSystemAlerts={setSystemAlerts}
-        quiet={quiet} setQuiet={setQuiet} screenTime={screenTime} />;
+        quiet={quiet} setQuiet={setQuiet} />;
       case 'agenda':    return <AgendaPanel now={now} upcomingEvents={upcomingEvents} agendaItems={agendaItems} onAddLocalEvent={handleAddLocalEvent} onDeleteLocalEvent={deleteLocalEvent} lang={lang} />;
       case 'tareas':    return <TareasPanel tasks={tasks} setTasks={setTasks} onDelete={i => {
         const t = tasks[i];
@@ -1037,7 +1107,7 @@ export default function App() {
         await invoke('set_autostart', { enabled: next });
         setAutostart(next);
         showToast(next ? tr('Barra se iniciará con Windows', 'Barra will start with Windows') : tr('Barra ya no se iniciará con Windows', 'Barra will no longer start with Windows'));
-      } catch (e) { showToast(tr('No se pudo cambiar el arranque: ', 'Could not change startup: ') + (e?.message || e)); }
+      } catch (e) { showToast(tr('No se pudo cambiar el arranque: ', 'Could not change startup: ') + localizeError(e?.message || e, lang)); }
     },
     aiModels, aiModelsError, onLoadModels: loadAiModels,
     updater

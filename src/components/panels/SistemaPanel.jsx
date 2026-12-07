@@ -1,19 +1,29 @@
 import React from 'react';
 import { Cpu, Pin, Eye, Bell, Moon } from 'lucide-react';
-import { formatDuration, topApps, totalSeconds } from '../../utils/screenTime.js';
 
 export default function SistemaPanel({
   stats, lang,
   alwaysOnTop, setAlwaysOnTop, autoHide, setAutoHide,
-  systemAlerts, setSystemAlerts, quiet, setQuiet,
-  screenTime
+  systemAlerts, setSystemAlerts, quiet, setQuiet
 }) {
   const en = lang === 'en';
-  const toggle = (value, setValue, icon, label) => (
-    <button aria-pressed={!!value} className={'opt ' + (value ? 'sel' : '')} onClick={() => setValue(v => !v)}>
+  // Pares exclusivos: activar una opción apaga su pareja.
+  const toggle = (value, setValue, setOther, icon, label) => (
+    <button
+      aria-pressed={!!value}
+      className={'opt ' + (value ? 'sel' : '')}
+      onClick={() => {
+        const next = !value;
+        setValue(next);
+        if (next) setOther(false);
+      }}
+    >
       {icon} {label}
     </button>
   );
+  const setQuietEnabled = v => setQuiet(q => ({
+    ...q, enabled: typeof v === 'function' ? v(q.enabled) : v
+  }));
 
   return (
     <>
@@ -56,24 +66,12 @@ export default function SistemaPanel({
 
       <h3 className="agenda-subtitle">{en ? 'Quick controls' : 'Controles rápidos'}</h3>
       <div className="grid">
-        {toggle(alwaysOnTop, setAlwaysOnTop, <Pin size={13} aria-hidden="true" />, en ? 'Always on top' : 'Siempre visible')}
-        {toggle(autoHide, setAutoHide, <Eye size={13} aria-hidden="true" />, en ? 'Auto-hide' : 'Auto-ocultar')}
-        {toggle(systemAlerts, setSystemAlerts, <Bell size={13} aria-hidden="true" />, en ? 'Alerts' : 'Alertas')}
-        {toggle(quiet?.enabled, v => setQuiet(q => ({ ...q, enabled: typeof v === 'function' ? v(q.enabled) : v })),
+        {toggle(alwaysOnTop, setAlwaysOnTop, setAutoHide, <Pin size={13} aria-hidden="true" />, en ? 'Always on top' : 'Siempre visible')}
+        {toggle(autoHide, setAutoHide, setAlwaysOnTop, <Eye size={13} aria-hidden="true" />, en ? 'Auto-hide' : 'Auto-ocultar')}
+        {toggle(systemAlerts, setSystemAlerts, setQuietEnabled, <Bell size={13} aria-hidden="true" />, en ? 'Alerts' : 'Alertas')}
+        {toggle(quiet?.enabled, setQuietEnabled, setSystemAlerts,
           <Moon size={13} aria-hidden="true" />, en ? 'Quiet hours' : 'No molestar')}
       </div>
-
-      <h3 className="agenda-subtitle">{en ? 'Screen time' : 'Tiempo de pantalla'}</h3>
-      <div className="row">
-        <span>{en ? 'Today' : 'Hoy'}</span>
-        <span>{formatDuration(totalSeconds(screenTime))}</span>
-      </div>
-      {topApps(screenTime).map(app => (
-        <div className="row" key={app.name}>
-          <span>{app.name}</span>
-          <span>{formatDuration(app.seconds)}</span>
-        </div>
-      ))}
     </>
   );
 }
