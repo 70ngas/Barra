@@ -25,6 +25,12 @@ Su asistente, **Wen**, tiene cara animada en el dock y en su panel, memoria loca
 ![Wen in action](docs/assets/wen-demo-en.gif)
 Wen in action: she listens, reminds you and keeps you on track — at the edge of your screen.
 
+## Novedades en la 0.6.4
+
+- **Sistema más claro:** los controles rápidos ahora son pares exclusivos (siempre visible/auto-ocultar y alertas/no molestar) y se retira el tiempo de pantalla por aplicación.
+- **Interfaz totalmente bilingüe:** todos los textos visibles cambian con el idioma, incluidos los errores del sistema, los campos de fecha y hora y los enlaces que lee Wen.
+- **Barra más discreta:** la ventana se ajusta a su contenido y deja pasar los clics al escritorio, así no tapa iconos ni accesos directos.
+
 ## Novedades en la 0.6.1
 
 - **Actualizaciones automáticas:** cuando hay una versión nueva en GitHub, aparece una flecha en la barra y un botón en **Ajustes → Actualizaciones**. Se instala encima sin perder la configuración.
