@@ -6,6 +6,7 @@ mod monitors;
 mod quiet;
 mod system_stats;
 mod voice;
+mod whisper_local;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -37,10 +38,10 @@ impl Default for AiConfig {
             api_key: String::new(),
             base_url: String::new(),
             model: String::new(),
-            stt_model: "whisper-large-v3-turbo".into(),
+            stt_model: String::new(),
             stt_base_url: String::new(),
             stt_api_key: String::new(),
-            language: "es".into(),
+            language: String::new(),
             tts_voice: "es-ES-XimenaNeural".into(),
             tts_rate: "-8%".into(),
             tts_pitch: "+0Hz".into(),
@@ -83,13 +84,32 @@ fn save_ai_config(config: AiConfig) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn ask_ai(prompt: String, context: String, mode: String, lang: Option<String>) -> Result<String, String> {
+async fn ask_ai(
+    prompt: String,
+    context: String,
+    mode: String,
+    lang: Option<String>,
+    api_key: Option<String>,
+    base_url: Option<String>,
+    model: Option<String>,
+) -> Result<String, String> {
     let cfg = load_ai_config();
-    if cfg.api_key.trim().is_empty() {
-        return Err("Falta la clave de la API".into());
+    let pick = |ov: Option<String>, stored: &str| -> String {
+        ov.map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| stored.trim().to_string())
+    };
+    let effective_base = pick(base_url, &cfg.base_url);
+    let effective_key = pick(api_key, &cfg.api_key);
+    let effective_model = pick(model, &cfg.model);
+    if effective_base.is_empty() {
+        return Err("Falta la URL base de la API".into());
+    }
+    if effective_model.is_empty() {
+        return Err("Falta elegir un modelo de chat".into());
     }
 
-    let url = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
+    let url = format!("{}/chat/completions", effective_base.trim_end_matches('/'));
     let client = reqwest::Client::new();
     let system = match mode.as_str() {
         "event" => format!(
@@ -119,8 +139,8 @@ async fn ask_ai(prompt: String, context: String, mode: String, lang: Option<Stri
         }
     };
 
-    let body = serde_json::json!({
-        "model": cfg.model,
+    let mut body = serde_json::json!({
+        "model": effective_model,
         "messages": [
             { "role": "system", "content": system },
             { "role": "user", "content": prompt }
@@ -129,27 +149,50 @@ async fn ask_ai(prompt: String, context: String, mode: String, lang: Option<Stri
         "max_tokens": 300
     });
 
-    let response = client
-        .post(&url)
-        .header("Authorization", format!("Bearer {}", cfg.api_key))
-        .header("Content-Type", "application/json")
-        .json(&body)
+    let mut value = send_chat(&client, &url, &effective_key, &body).await?;
+    let mut content = value["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string();
+    // Modelos de razonamiento: si gastaron los tokens pensando, reintenta con más margen.
+    // OpenRouter usa "reasoning"; los compatibles con OpenAI, "reasoning_content".
+    let has_reasoning = {
+        let message = &value["choices"][0]["message"];
+        message["reasoning_content"].is_string() || message["reasoning"].is_string()
+    };
+    if content.trim().is_empty() && has_reasoning {
+        body["max_tokens"] = serde_json::json!(1500);
+        value = send_chat(&client, &url, &effective_key, &body).await?;
+        content = value["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string();
+    }
+    if content.trim().is_empty() {
+        return Err("Respuesta inesperada del modelo".into());
+    }
+    Ok(content)
+}
+
+async fn send_chat(
+    client: &reqwest::Client,
+    url: &str,
+    api_key: &str,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let mut request = client
+        .post(url)
+        .header("Content-Type", "application/json");
+    // Los servidores locales (LM Studio, Ollama…) no piden clave.
+    if !api_key.trim().is_empty() {
+        request = request.header("Authorization", format!("Bearer {}", api_key.trim()));
+    }
+    let response = request
+        .json(body)
         .send()
         .await
         .map_err(|e| e.to_string())?;
-
     let status = response.status();
     let text = response.text().await.map_err(|e| e.to_string())?;
     if !status.is_success() {
         let detail: String = text.chars().take(200).collect();
         return Err(format!("API devolvió {}: {}", status, detail));
     }
-
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    value["choices"][0]["message"]["content"]
-        .as_str()
-        .map(|s| s.to_string())
-        .ok_or_else(|| "Respuesta inesperada del modelo".into())
+    serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -165,13 +208,15 @@ pub struct AiLimits {
 #[tauri::command]
 async fn get_ai_limits() -> Result<AiLimits, String> {
     let cfg = load_ai_config();
-    if cfg.api_key.trim().is_empty() {
-        return Err("Falta la clave de la API".into());
+    if cfg.base_url.trim().is_empty() {
+        return Err("Falta la URL base de la API".into());
     }
     let url = format!("{}/models", cfg.base_url.trim_end_matches('/'));
-    let response = reqwest::Client::new()
-        .get(&url)
-        .header("Authorization", format!("Bearer {}", cfg.api_key))
+    let mut request = reqwest::Client::new().get(&url);
+    if !cfg.api_key.trim().is_empty() {
+        request = request.header("Authorization", format!("Bearer {}", cfg.api_key.trim()));
+    }
+    let response = request
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -203,15 +248,16 @@ async fn get_ai_limits() -> Result<AiLimits, String> {
 }
 
 #[tauri::command]
-async fn list_ai_models() -> Result<Vec<String>, String> {
-    let cfg = load_ai_config();
-    if cfg.api_key.trim().is_empty() || cfg.base_url.trim().is_empty() {
-        return Err("Guarda primero la clave y la URL base".into());
+async fn list_ai_models(api_key: String, base_url: String) -> Result<Vec<String>, String> {
+    if base_url.trim().is_empty() {
+        return Err("Falta la URL base".into());
     }
-    let url = format!("{}/models", cfg.base_url.trim_end_matches('/'));
-    let response = reqwest::Client::new()
-        .get(&url)
-        .header("Authorization", format!("Bearer {}", cfg.api_key))
+    let url = format!("{}/models", base_url.trim().trim_end_matches('/'));
+    let mut request = reqwest::Client::new().get(&url);
+    if !api_key.trim().is_empty() {
+        request = request.header("Authorization", format!("Bearer {}", api_key.trim()));
+    }
+    let response = request
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -308,7 +354,118 @@ fn get_cursor_position() -> Result<(i32, i32), String> {
     }
 }
 
+/// Cierra otra instancia de Barra abierta: comparte el perfil de WebView2 y
+/// bloquea el arranque. Devuelve false si no se pudo cerrar (avisa al usuario).
+#[cfg(windows)]
+fn ensure_single_instance() -> bool {
+    use windows::core::{BOOL, PCWSTR};
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, TRUE, WPARAM};
+    use windows::Win32::System::Threading::{
+        OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindow, MessageBoxW, PostMessageW,
+        MB_ICONINFORMATION, MB_OK, WM_CLOSE,
+    };
+
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let found = &mut *(lparam.0 as *mut Vec<(HWND, u32)>);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != 0 && pid != std::process::id() && is_barra_process(pid) {
+            found.push((hwnd, pid));
+        }
+        TRUE
+    }
+
+    let mut found: Vec<(HWND, u32)> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut found as *mut Vec<(HWND, u32)> as isize));
+        if found.is_empty() {
+            return true;
+        }
+        for (hwnd, _) in &found {
+            let _ = PostMessageW(Some(*hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        // Espera a que la ventana se cierre antes de forzar el proceso.
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if !found.iter().any(|(hwnd, _)| IsWindow(Some(*hwnd)).as_bool()) {
+                break;
+            }
+        }
+        let mut pids: Vec<u32> = Vec::new();
+        for (_, pid) in &found {
+            if !pids.contains(pid) {
+                pids.push(*pid);
+            }
+        }
+        let mut closed = true;
+        for pid in pids {
+            if let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) {
+                let _ = TerminateProcess(handle, 0);
+                let _ = CloseHandle(handle);
+            }
+            // Comprueba que el proceso ya no existe (o no se pudo cerrar).
+            let mut gone = false;
+            for _ in 0..20 {
+                match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                    Ok(handle) => {
+                        let _ = CloseHandle(handle);
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    Err(_) => { gone = true; break; }
+                }
+            }
+            if !gone {
+                closed = false;
+            }
+        }
+        if closed {
+            return true;
+        }
+        let text: Vec<u16> = "Cierra la otra ventana de Barra para abrir esta.\nClose the other Barra window to open this one.\0"
+            .encode_utf16()
+            .collect();
+        let caption: Vec<u16> = "Barra\0".encode_utf16().collect();
+        MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(caption.as_ptr()), MB_OK | MB_ICONINFORMATION);
+    }
+    false
+}
+
+#[cfg(windows)]
+fn is_barra_process(pid: u32) -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let mut buffer = [0u16; 260];
+        let mut len = buffer.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_FORMAT(0),
+            PWSTR(buffer.as_mut_ptr()),
+            &mut len,
+        );
+        let _ = CloseHandle(handle);
+        ok.is_ok()
+            && String::from_utf16_lossy(&buffer[..len as usize])
+                .to_lowercase()
+                .ends_with("barra-app.exe")
+    }
+}
+
 pub fn run() {
+    #[cfg(windows)]
+    if !ensure_single_instance() {
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -416,6 +573,11 @@ pub fn run() {
             voice::transcribe_audio,
             voice::speak,
             voice::speak_external,
+            voice::speak_sapi,
+            whisper_local::list_whisper_models,
+            whisper_local::download_whisper_model,
+            whisper_local::transcribe_local,
+            whisper_local::delete_whisper_model,
             calendar::load_calendar_config,
             calendar::save_calendar_credentials,
             calendar::save_calendar_ics_url,

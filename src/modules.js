@@ -18,4 +18,4 @@ export const MODULES = {
   limites: { label: 'Cuotas IA', en: 'AI limits', icon: Gauge, desc: 'Límites reales de tu API', descEn: 'Real limits of your API' }
 };
 
-export const DEFAULT_WIDGETS = ['asistente', 'musica', 'sistema', 'agenda', 'tareas'];
+export const DEFAULT_WIDGETS = [];
