@@ -31,6 +31,11 @@ Wen in action: she listens, reminds you and keeps you on track — at the edge o
 - **Interfaz totalmente bilingüe:** todos los textos visibles cambian con el idioma, incluidos los errores del sistema, los campos de fecha y hora y los enlaces que lee Wen.
 - **Barra más discreta:** la ventana se ajusta a su contenido y deja pasar los clics al escritorio, así no tapa iconos ni accesos directos.
 
+## Correcciones en la 0.6.2 y 0.6.3
+
+- **Sin parpadeo de consola:** al abrir aplicaciones y al conectar el calendario ya no aparece la ventana de consola.
+- **Wen sin consola visible:** cuando Wen habla ya no se muestran las consolas de Python ni de PowerShell.
+
 ## Novedades en la 0.6.1
 
 - **Actualizaciones automáticas:** cuando hay una versión nueva en GitHub, aparece una flecha en la barra y un botón en **Ajustes → Actualizaciones**. Se instala encima sin perder la configuración.
