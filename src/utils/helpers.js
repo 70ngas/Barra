@@ -208,9 +208,9 @@ async function playInApp(b64) {
 }
 
 // Texto limpio para leer en voz alta: sin markdown, emojis ni enlaces largos.
-export function speechText(text) {
+export function speechText(text, lang = 'es') {
   return String(text || '')
-    .replace(/https?:\/\/\S+/gi, 'enlace')
+    .replace(/https?:\/\/\S+/gi, lang === 'en' ? 'link' : 'enlace')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/[`*_#>]/g, '')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
@@ -225,7 +225,7 @@ export function speechText(text) {
 }
 
 export async function speakText(text, lang = 'es', voice = {}) {
-  const spoken = speechText(text);
+  const spoken = speechText(text, lang);
   if (!spoken) return 'empty';
   try {
     const b64 = await invoke('speak', { text: spoken });

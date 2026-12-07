@@ -20,7 +20,7 @@ export function useMedia(onError, intervalMs = 2000) {
         await invoke('media_control', { action });
         setTimeout(refreshMedia, 250);
       } catch (e) {
-        onError?.('Error multimedia: ' + (e?.message || e));
+        onError?.(e?.message || String(e));
       }
     },
     [refreshMedia, onError]

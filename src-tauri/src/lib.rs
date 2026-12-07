@@ -9,17 +9,11 @@ mod voice;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-#[cfg(windows)]
-use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, POINT, RECT};
+use windows::Win32::Foundation::{POINT, RECT};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, GWL_STYLE, SM_CXSCREEN, SM_CYSCREEN,
-};
-#[cfg(windows)]
-use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetWindowRect, GWL_STYLE, SM_CXSCREEN, SM_CYSCREEN,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -314,49 +308,6 @@ fn get_cursor_position() -> Result<(i32, i32), String> {
     }
 }
 
-#[tauri::command]
-fn get_foreground_app() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        unsafe {
-            let hwnd = GetForegroundWindow();
-            if hwnd.0.is_null() {
-                return Ok(String::new());
-            }
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid == 0 {
-                return Ok(String::new());
-            }
-            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-                .map_err(|e| e.to_string())?;
-            if handle.is_invalid() {
-                return Ok(String::new());
-            }
-            let mut buffer = [0u16; 260];
-            let mut length = buffer.len() as u32;
-            let ok = QueryFullProcessImageNameW(
-                handle,
-                PROCESS_NAME_FORMAT(0),
-                PWSTR(buffer.as_mut_ptr()),
-                &mut length,
-            );
-            let _ = CloseHandle(handle);
-            if ok.is_err() {
-                return Ok(String::new());
-            }
-            let path = String::from_utf16_lossy(&buffer[..length as usize]);
-            let name = path.rsplit(['\\', '/']).next().unwrap_or("").trim().to_string();
-            Ok(name)
-        }
-    }
-
-    #[cfg(not(windows))]
-    {
-        Ok(String::new())
-    }
-}
-
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -477,7 +428,6 @@ pub fn run() {
             media::get_media_info,
             media::media_control,
             get_cursor_position,
-            get_foreground_app,
             get_installed_modules,
             is_fullscreen_active,
             autostart::is_autostart_enabled,

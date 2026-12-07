@@ -27,6 +27,8 @@ test('speechText quita los minutos en punto antes de hablar', () => {
   assert.equal(speechText('Lo agendé a las 10 y 0.'), 'Lo agendé a las 10.');
   assert.equal(speechText('Te veo a las 10 y cero'), 'Te veo a las 10');
   assert.equal(speechText('Empezamos a las 10:30'), 'Empezamos a las 10:30');
+  assert.equal(speechText('Mira https://barra.app ahora', 'en'), 'Mira link ahora');
+  assert.equal(speechText('Mira https://barra.app ahora'), 'Mira enlace ahora');
 });
 
 test('isScheduleRequest detecta una cita con fecha aunque no diga «agendar»', () => {
