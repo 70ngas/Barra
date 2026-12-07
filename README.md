@@ -25,7 +25,6 @@ Su asistente, **Wen**, tiene cara animada en el dock y en su panel, memoria loca
 ![Wen in action](docs/assets/wen-demo-en.gif)
 Wen in action: she listens, reminds you and keeps you on track — at the edge of your screen.
 
-
 ## Novedades en la 0.6.6
 
 - **Voz arreglada en más procesadores:** la transcripción local con Whisper ya no cierra la app en procesadores sin AVX-512 (como los Ryzen anteriores a la serie 7000). La compilación ya no usa esas instrucciones.
