@@ -4,7 +4,7 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white), ![Tauri](https://img.shields.io/badge/Tauri-2.12-24C8DB?logo=tauri&logoColor=white), ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white), ![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white), [![Stars](https://img.shields.io/github/stars/70ngas/Barra?style=social)](https://github.com/70ngas/Barra/stargazers) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-Descarga el instalador (`Barra_0.6.1_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
+Descarga el instalador (`Barra_0.6.4_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
 
 ![Vista de Barra con sus módulos](docs/assets/hero.png)
 
@@ -13,7 +13,7 @@ Descarga el instalador (`Barra_0.6.1_x64-setup.exe`) desde [Releases](https://gi
 Barra is a floating dock for Windows 10/11 that lives alongside your taskbar and puts what you check every day at the edge of your screen: Wen, its AI assistant, voice dictation, music controls, system stats, calendar, tasks, notes, weather and more. Interface in Spanish and English. No account, no telemetry — everything runs locally.
 It updates itself: when a new release is out, an arrow appears in the bar and a button in Settings → Updates.
 
-Download the installer (`Barra_0.6.1_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
+Download the installer (`Barra_0.6.4_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
 
 ## ¿Qué es?
 
@@ -78,7 +78,7 @@ Wen in action: she listens, reminds you and keeps you on track — at the edge o
 
 ## Instalación
 
-1. Descarga el instalador (`Barra_0.6.1_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
+1. Descarga el instalador (`Barra_0.6.4_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
 2. Ejecútalo: se instala para el usuario actual, sin necesidad de administrador.
 3. El asistente te permite **elegir los módulos** antes de terminar.
 4. Abre Barra desde el menú Inicio o el acceso directo del escritorio.
