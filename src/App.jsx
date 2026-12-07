@@ -4,11 +4,13 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from '@tauri-apps/api/window';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GripVertical, Mic, Square, Type, Plus, Settings, X, Trash2, Bell, ArrowDownToLine } from 'lucide-react';
+import { GripVertical, Mic, Square, Type, Plus, Settings, X, Trash2, Bell, ArrowDownToLine, RefreshCw } from 'lucide-react';
 
 import { MODULES, DEFAULT_WIDGETS } from './modules.js';
 import { buildAgendaItems } from './utils/agenda.js';
 import { localizeError } from './utils/errors.js';
+import { chatModelsOnly, voiceModelsOnly } from './utils/models.js';
+import { startPcmCapture, pcmToBase64, pcmToWavBase64 } from './utils/audio.js';
 import { getLanguage, setLanguage, t } from './i18n/index.js';
 import {
   pad, fmtTime, speakTime, norm, isScheduleRequest, load, save, findApp,
@@ -46,7 +48,7 @@ import WenAvatar from './components/WenAvatar.jsx';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
-const askAi = (args, ms = 20000) => Promise.race([
+const askAi = (args, ms = 45000) => Promise.race([
   invoke('ask_ai', args),
   new Promise((_, reject) => setTimeout(
     () => reject(new Error(getLanguage() === 'en' ? 'request timed out' : 'tiempo de espera agotado')),
@@ -66,8 +68,6 @@ const GREETING_RE = /^(Buenos días|Buenas tardes|Buenas noches|Good morning|Goo
 const withoutGreetings = list => (Array.isArray(list) ? list : []).filter(
   m => m && !(m.role === 'bot' && (m.greeting || GREETING_RE.test(m.text || '')))
 );
-const NOTES_ES = 'Ideas sueltas:\n· Probar la barra arriba\n· Añadir un módulo nuevo';
-const NOTES_EN = 'Loose ideas:\n· Try the bar at the top\n· Add a new module';
 const CHAT_MAX = 80;
 
 // ─── App ───────────────────────────────────────────────────────────────────────
@@ -99,14 +99,8 @@ export default function App() {
   const [monitors, setMonitors] = useState([]);
 
   // ── Widgets ──
-  const [widgets, setWidgets] = useState(() => {
-    const saved = load('widgets', DEFAULT_WIDGETS).filter(id => id !== 'ajustes');
-    if (!load('musica_v1', false) && !saved.includes('musica')) {
-      save('musica_v1', true);
-      return ['asistente', 'musica', ...saved.filter(x => x !== 'asistente')];
-    }
-    return saved;
-  });
+  const [widgets, setWidgets] = useState(() =>
+    load('widgets', DEFAULT_WIDGETS).filter(id => id !== 'ajustes'));
 
   // ── UI state ──
   const [panel, setPanel]     = useState(null);
@@ -132,13 +126,12 @@ export default function App() {
     const saved = load('tasks', []);
     return Array.isArray(saved) ? saved : [];
   });
-  const [notes, setNotes] = useState(() => {
-    const stored = load('notes', '');
-    if (!stored) return getLanguage() === 'en' ? NOTES_EN : NOTES_ES;
-    return stored === NOTES_ES && getLanguage() === 'en' ? NOTES_EN : stored;
-  });
-  const [aiConfig, setAiConfig] = useState({ api_key: '', base_url: '', model: '', stt_model: 'whisper-large-v3-turbo', language: 'es', tts_voice: 'es-ES-XimenaNeural', tts_rate: '-8%', tts_pitch: '+0Hz' });
+  const [notes, setNotes] = useState(() => load('notes', ''));
+  const [aiConfig, setAiConfig] = useState({ api_key: '', base_url: '', model: '', stt_model: '', stt_base_url: '', stt_api_key: '', language: '', tts_voice: 'es-ES-XimenaNeural', tts_rate: '-8%', tts_pitch: '+0Hz' });
+  // Los servidores locales no piden clave: lo imprescindible es la URL y un modelo elegido.
+  const aiReady = !!(String(aiConfig.base_url || '').trim() && String(aiConfig.model || '').trim());
   const [aiModels, setAiModels] = useState([]);
+  const [voiceModels, setVoiceModels] = useState([]);
   const [aiModelsError, setAiModelsError] = useState('');
   const [appsList, setAppsList] = useState([]);
   const [pomo, setPomo] = useState(() => load('pomodoro', { mode: 'focus', remaining: 25 * 60, running: false, endsAt: null }));
@@ -195,7 +188,19 @@ export default function App() {
   const lastFocusRef = useRef(null);
 
   // ── Init ──
-  useEffect(() => { invoke('load_ai_config').then(setAiConfig).catch(() => {}); }, []);
+  useEffect(() => {
+    invoke('load_ai_config').then(cfg => {
+      if (!cfg) return;
+      setAiConfig(cfg);
+      if (String(cfg.base_url || '').trim()) {
+        loadAiModels(cfg.api_key, cfg.base_url, cfg.model);
+      }
+      if (String(cfg.stt_base_url || '').trim() || String(cfg.stt_api_key || '').trim()) {
+        loadVoiceModels(cfg.stt_api_key, cfg.stt_base_url);
+      }
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => { invoke('is_autostart_enabled').then(setAutostart).catch(() => {}); }, []);
   useEffect(() => { invoke('list_monitors').then(setMonitors).catch(() => setMonitors([])); }, []);
   useEffect(() => {
@@ -211,7 +216,6 @@ export default function App() {
     }).then(fn => { unshortcut = fn; }).catch(() => {});
     return () => { if (untray) untray(); if (unshortcut) unshortcut(); };
   }, []);
-  useEffect(() => { loadAiModels(); }, []);
   useEffect(() => { invoke('list_apps').then(setAppsList).catch(() => setAppsList([])); }, []);
   useEffect(() => {
     invoke('get_installed_modules').then(ids => {
@@ -268,12 +272,6 @@ export default function App() {
       return known && c[0].text !== want.text ? [want, ...c.slice(1)] : c;
     });
   }, [lang]);
-
-  // El texto de ejemplo de Notas sigue al idioma mientras no se edite.
-  useEffect(() => {
-    if (lang === 'en' && notes === NOTES_ES) setNotes(NOTES_EN);
-    else if (lang !== 'en' && notes === NOTES_EN) setNotes(NOTES_ES);
-  }, [lang, notes]);
 
   // El historial no crece sin límite: se conservan los últimos mensajes.
   useEffect(() => {
@@ -411,26 +409,46 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
+  // Aplica tamaño y posición solo si cambian, y descarta resultados viejos.
+  const lastLayoutRef = useRef(null);
+  const layoutGenRef = useRef(0);
+  const layoutWindow = useCallback(async () => {
     if (!winRef.current) {
       try { winRef.current = getCurrentWindow(); } catch { return; }
     }
-    let cancelled = false;
-    (async () => {
-      try {
-        const w = winRef.current;
-        const { width, x, y: monitorY, bottom } = await getWindowDims();
-        if (cancelled) return;
-        const height = panel ? 540 : (picker || settings) ? 680 : hoverTip ? 150 : speaking ? 190 : 96;
-        const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
-        await w.setSize(new LogicalSize(width, height));
-        await w.setPosition(new LogicalPosition(x, y));
-      } catch (e) {
-        if (panel || picker || settings) showToast(tr('No se pudo abrir: ', 'Could not open: ') + localizeError(e?.message || e, lang));
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [panel, picker, settings, hoverTip, speaking, edge, monitorIndex, widgets]);
+    const w = winRef.current;
+    const gen = ++layoutGenRef.current;
+    try {
+      const { width, x, y: monitorY, bottom } = await getWindowDims();
+      if (gen !== layoutGenRef.current) return;
+      const height = panel ? 540 : (picker || settings) ? 680 : hoverTip ? 150 : speaking ? 190 : 96;
+      const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
+      const last = lastLayoutRef.current;
+      if (last && last.width === width && last.height === height && last.x === x && last.y === y) return;
+      lastLayoutRef.current = { width, height, x, y };
+      await w.setSize(new LogicalSize(width, height));
+      await w.setPosition(new LogicalPosition(x, y));
+    } catch (e) {
+      if (panel || picker || settings) showToast(tr('No se pudo abrir: ', 'Could not open: ') + localizeError(e?.message || e, lang));
+    }
+  }, [panel, picker, settings, hoverTip, speaking, edge, monitorIndex, lang]);
+
+  useEffect(() => { layoutWindow(); }, [layoutWindow, widgets]);
+
+  // El dock crece con el contenido (títulos, widgets, fuentes): reajusta la ventana para no recortarlo.
+  useEffect(() => {
+    const dock = document.querySelector('.dock');
+    if (!dock) return;
+    let timer = 0;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { layoutWindow(); }, 250);
+    };
+    const observer = new MutationObserver(schedule);
+    observer.observe(dock, { childList: true, subtree: true, characterData: true });
+    document.fonts?.ready.then(schedule).catch(() => {});
+    return () => { observer.disconnect(); clearTimeout(timer); };
+  }, [layoutWindow]);
 
   // ── Controles rápidos exclusivos: normaliza estados antiguos con ambos activos ──
   // Se conserva la opción más restrictiva (auto-ocultar y horas de silencio).
@@ -593,6 +611,11 @@ export default function App() {
   // ── Atajos: Ctrl+1…9 abre el módulo N, Ctrl+0/Esc cierra, Ctrl+←/→ mueve ──
   useEffect(() => {
     const onKey = e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        window.location.reload();
+        return;
+      }
       const el = e.target;
       if (e.key === 'Escape') {
         if (settings) setSettings(false);
@@ -699,35 +722,112 @@ export default function App() {
       showToast(tr('URL iCal guardada', 'iCal URL saved'));
     } catch (e) { showToast(tr('Error: ', 'Error: ') + localizeError(e?.message || e, lang)); }
   };
-  const loadAiModels = async () => {
+  const loadAiModels = async (apiKey = aiConfig.api_key, baseUrl = aiConfig.base_url, currentModel = aiConfig.model) => {
+    if (!String(baseUrl || '').trim()) {
+      setAiModels([]);
+      setAiModelsError('');
+      return [];
+    }
     try {
-      const models = await invoke('list_ai_models');
+      const models = await invoke('list_ai_models', { apiKey, baseUrl });
       setAiModels(models || []);
       setAiModelsError(models?.length ? '' : tr('La API devolvió 0 modelos', 'The API returned 0 models'));
-      const voice = (models || []).find(m => /whisper|transcribe|speech|audio/i.test(m));
-      const base = (aiConfig.base_url || '').toLowerCase();
-      const fallback = base.includes('groq') ? 'whisper-large-v3-turbo' : 'whisper-1';
-      setAiConfig(c => ({
-        ...c,
-        stt_model: (voice || fallback)
-      }));
+      // Un modelo guardado que tu API ya no ofrece no se queda como si fuera válido.
+      if (currentModel && (models || []).length && !models.includes(currentModel)) {
+        showToast(tr(`El modelo ${currentModel} no está en tu API: elige otro`,
+          `The model ${currentModel} is not offered by your API: choose another`));
+        setAiConfig(c => ({ ...c, model: '' }));
+      }
+      return models || [];
     } catch (e) {
       setAiModels([]);
       setAiModelsError(e?.message || String(e));
+      return [];
     }
   };
   const saveAi = async () => {
     try {
-      const savedModel = String(aiConfig.model || '').trim();
-      const model = savedModel
-        || (aiModels || []).find(m => !/whisper|transcribe|speech|audio|guard/i.test(m))
-        || 'qwen/qwen3.8-27b';
-      const next = { ...aiConfig, model };
+      const next = { ...aiConfig };
       await invoke('save_ai_config', { config: next });
       setAiConfig(next);
-      showToast(tr('Configuración de IA guardada', 'AI settings saved'));
-      await loadAiModels();
+      const models = await loadAiModels(next.api_key, next.base_url, next.model);
+      if (next.model && models.length && !models.includes(next.model)) {
+        showToast(tr('Ese modelo no está en tu API: elige otro', 'That model is not offered by your API: choose another'));
+      } else {
+        showToast(tr('Configuración de IA guardada', 'AI settings saved'));
+      }
     } catch (e) { showToast(tr('No se pudo guardar: ', 'Could not save: ') + localizeError(e?.message || e, lang)); }
+  };
+
+  // Carga los modelos en cuanto hay URL escrita, sin guardar nada.
+  useEffect(() => {
+    if (!settings) return;
+    if (!String(aiConfig.base_url || '').trim()) {
+      setAiModels([]);
+      setAiModelsError('');
+      return;
+    }
+    const h = setTimeout(() => { loadAiModels(); }, 900);
+    return () => clearTimeout(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, aiConfig.api_key, aiConfig.base_url]);
+
+  const loadVoiceModels = async (
+    apiKey = String(aiConfig.stt_api_key || '').trim() || String(aiConfig.api_key || '').trim(),
+    baseUrl = String(aiConfig.stt_base_url || '').trim() || String(aiConfig.base_url || '').trim()
+  ) => {
+    if (!String(baseUrl || '').trim()) { setVoiceModels([]); return; }
+    try {
+      setVoiceModels((await invoke('list_ai_models', { apiKey, baseUrl })) || []);
+    } catch { setVoiceModels([]); }
+  };
+
+  // Los modelos de voz salen del proveedor de voz cuando tiene uno propio.
+  useEffect(() => {
+    if (!settings) return;
+    if (!String(aiConfig.stt_base_url || '').trim() && !String(aiConfig.stt_api_key || '').trim()) {
+      setVoiceModels([]);
+      return;
+    }
+    const h = setTimeout(() => { loadVoiceModels(); }, 900);
+    return () => clearTimeout(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, aiConfig.stt_base_url, aiConfig.stt_api_key]);
+
+  const chatModels = useMemo(() => {
+    const filtered = chatModelsOnly(aiModels);
+    return filtered.length ? filtered : aiModels;
+  }, [aiModels]);
+
+  const sttModels = useMemo(() => {
+    const hasVoiceProvider = Boolean(
+      String(aiConfig.stt_base_url || '').trim() || String(aiConfig.stt_api_key || '').trim()
+    );
+    return voiceModelsOnly(hasVoiceProvider ? voiceModels : aiModels);
+  }, [aiConfig.stt_base_url, aiConfig.stt_api_key, voiceModels, aiModels]);
+  const [whisperModels, setWhisperModels] = useState([]);
+  const [whisperModel, setWhisperModel] = useState(() => {
+    const saved = load('whisper_model', 'base');
+    return saved === 'local' ? 'tiny' : saved;
+  });
+  const [downloadingModel, setDownloadingModel] = useState('');
+  const loadWhisperModels = useCallback(() => {
+    invoke('list_whisper_models').then(setWhisperModels).catch(() => setWhisperModels([]));
+  }, []);
+  useEffect(() => { loadWhisperModels(); }, [loadWhisperModels]);
+  const downloadModel = async id => {
+    setDownloadingModel(id);
+    try {
+      await invoke('download_whisper_model', { id });
+      showToast(tr('Modelo local descargado', 'Local model downloaded'));
+      setWhisperModel(id);
+      save('whisper_model', id);
+    } catch (e) {
+      showToast(tr('No se pudo descargar: ', 'Could not download: ') + localizeError(e?.message || e, lang));
+    } finally {
+      setDownloadingModel('');
+      loadWhisperModels();
+    }
   };
 
   // ── Chat ──
@@ -821,7 +921,11 @@ export default function App() {
         const fallback = setTimeout(() => {
           if (token === speechTokenRef.current) setSpeaking(false);
         }, Math.min(30000, Math.max(4500, Math.round(chars / 14) * 1000)));
-        const result = await speakText(answer, lang, { voice: aiConfig.tts_voice, rate: aiConfig.tts_rate, pitch: aiConfig.tts_pitch });
+        const result = await speakText(answer, lang, {
+          voice: aiConfig.tts_voice,
+          rate: aiConfig.tts_rate,
+          pitch: aiConfig.tts_pitch
+        });
         if (result === 'failed') {
           clearTimeout(fallback);
           if (token === speechTokenRef.current) setSpeaking(false);
@@ -842,9 +946,9 @@ export default function App() {
       if (openCmd) {
         const name = openCmd[1].trim();
         let found = findApp(name, appsList);
-        if (!found && aiConfig.api_key.trim()) {
+        if (!found && aiReady) {
           try {
-            const raw = await askAi({ prompt: t, context: 'Apps disponibles: ' + appsList.map(a => a.name).slice(0, 250).join(', '), mode: 'app', lang });
+            const raw = await askAi({ prompt: t, context: 'Apps disponibles: ' + appsList.map(a => a.name).slice(0, 250).join(', '), mode: 'app', lang, apiKey: aiConfig.api_key, baseUrl: aiConfig.base_url, model: aiConfig.model });
             const m = raw.match(/\{[\s\S]*\}/); const data = m ? JSON.parse(m[0]) : null;
             if (data?.name) found = findApp(data.name, appsList);
           } catch {}
@@ -861,9 +965,9 @@ export default function App() {
 
       if (isSchedule) {
         let evTitle = '', evStart = null;
-        if (aiConfig.api_key.trim()) {
+        if (aiReady) {
           try {
-            const raw = await askAi({ prompt: t, context: buildContext(), mode: 'event', lang });
+            const raw = await askAi({ prompt: t, context: buildContext(), mode: 'event', lang, apiKey: aiConfig.api_key, baseUrl: aiConfig.base_url, model: aiConfig.model });
             const m = raw.match(/\{[\s\S]*\}/);
             const data = m ? JSON.parse(m[0]) : null;
             if (data?.title && data?.start) { const d = new Date(data.start); if (!isNaN(d)) { evTitle = data.title.trim(); evStart = d.toISOString(); } }
@@ -923,9 +1027,9 @@ export default function App() {
       }
       let answer = local.text;
       let taskTitle = local.task, taskDue = local.due;
-      if (taskTitle && aiConfig.api_key.trim()) {
+      if (taskTitle && aiReady) {
         try {
-          const raw = await askAi({ prompt: t, context: buildContext(), mode: 'task', lang });
+          const raw = await askAi({ prompt: t, context: buildContext(), mode: 'task', lang, apiKey: aiConfig.api_key, baseUrl: aiConfig.base_url, model: aiConfig.model });
           const match = raw.match(/\{[\s\S]*\}/); const data = match ? JSON.parse(match[0]) : null;
           if (data?.title) taskTitle = data.title;
           if (data?.due) { const d = new Date(data.due); taskDue = isNaN(d) ? null : d.toISOString(); } else taskDue = null;
@@ -936,7 +1040,7 @@ export default function App() {
               `Added: “${taskTitle}” for ${new Date(taskDue).toLocaleDateString('en-GB', { dateStyle: 'medium' })}, ${speakTime(taskDue, lang)}. I will remind you one hour before.`
             )
           : tr(`Añadida: «${taskTitle}». Sin hora, no hay aviso.`, `Added: “${taskTitle}”. No time, so no reminder.`);
-      } else if (!local.task && !local.note && aiConfig.api_key.trim()) {
+      } else if (!local.task && !local.note && aiReady) {
         try {
           const en = lang === 'en';
           const wt = cityWeather
@@ -951,7 +1055,7 @@ export default function App() {
                   ? `\nI could not locate “${askedCity}” in the weather service. Say so, without claiming you lack weather access, and do not make up figures.`
                   : `\nNo he podido localizar «${askedCity}» en el servicio meteorológico. Dilo así, sin decir que no tienes acceso al clima, y no inventes cifras.`)
               : '';
-          answer = await askAi({ prompt: t, context: buildContext() + extra, mode: 'chat', lang });
+          answer = await askAi({ prompt: t, context: buildContext() + extra, mode: 'chat', lang, apiKey: aiConfig.api_key, baseUrl: aiConfig.base_url, model: aiConfig.model });
           // El modelo puede afirmar que agendó algo sin que la app lo haya guardado.
           if (/(?:he agendado|agendé|agendado|I(?:'ve)? scheduled)/i.test(answer)) {
             answer = tr(
@@ -960,7 +1064,12 @@ export default function App() {
             );
           }
         }
-        catch { answer = tr('No pude conectar con la API. ', 'Could not reach the API. ') + local.text; }
+        catch (e) {
+          const msg = String(e?.message || e);
+          answer = (/timed out|tiempo de espera/i.test(msg)
+            ? tr('La API tardó demasiado en responder. ', 'The API took too long to respond. ')
+            : tr('No pude conectar con la API. ', 'Could not reach the API. ')) + local.text;
+        }
       }
       const finalAnswer = await finish(answer);
       if (taskTitle) setTasks(ts => [...ts, { t: taskTitle, done: false, due: taskDue || null }]);
@@ -974,90 +1083,171 @@ export default function App() {
   useEffect(() => { sendChatRef.current = sendChat; }, [sendChat]);
   const clearChat = useCallback(() => { setChat([welcomeFor(getLanguage())]); showToast(tr('Conversación borrada', 'Conversation cleared')); }, [showToast]);
 
-  // ── Voz: dictado con proveedor configurable; Web Speech como respaldo ──
+  // ── Voz: proveedor de la API si hay modelo de voz; en caso contrario Whisper local + navegador ──
   const handleTranscript = text => {
     if (!text?.trim()) return;
-    showToast('Escuchado: ' + text);
+    showToast(tr('Escuchado: ', 'Heard: ') + text);
     sendChatRef.current(text, true);
   };
 
   const startWebSpeech = () => {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { setListening(false); showToast(tr('Dictado no disponible', 'Dictation not available')); return; }
-    const sr = new SR();
-    sr.lang = lang === 'en' ? 'en-US' : 'es-ES';
-    sr.interimResults = false;
-    sr.continuous = false;
-    sr.onresult = ev => { setListening(false); handleTranscript(ev.results[0][0].transcript); };
-    sr.onerror = ev => { setListening(false); showToast(tr('No se pudo dictar: ', 'Could not dictate: ') + (ev.error || tr('desconocido', 'unknown'))); };
-    sr.onend = () => setListening(false);
-    srRef.current = sr;
-    sr.start();
-    showToast(tr('Dictando con el navegador…', 'Dictating with the browser…'));
+    const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SR) return false;
+    try {
+      const sr = new SR();
+      sr.lang = aiConfig.language || (lang === 'en' ? 'en-US' : 'es-ES');
+      sr.interimResults = false;
+      sr.continuous = false;
+      sr.onresult = ev => {
+        setListening(false);
+        const text = ev.results?.[0]?.[0]?.transcript || '';
+        if (text.trim()) handleTranscript(text);
+        else showToast(tr('No te he oído bien, prueba de nuevo', 'I could not hear clearly, please try again'));
+      };
+      sr.onerror = ev => {
+        setListening(false);
+        showToast(tr('No se pudo dictar: ', 'Could not dictate: ') + (ev.error || tr('desconocido', 'unknown')));
+      };
+      sr.onend = () => setListening(false);
+      srRef.current = sr;
+      setListening(true);
+      sr.start();
+      showToast(tr('Dictando con el navegador…', 'Dictating with the browser…'));
+      return true;
+    } catch {
+      setListening(false);
+      return false;
+    }
+  };
+
+  const testVoice = async () => {
+    const sample = tr('Hola, soy Wen. Ya puedo escucharte y responderte.', "Hi, I'm Wen. I can listen and reply now.");
+    const res = await speakText(sample, lang, {
+      voice: aiConfig.tts_voice,
+      rate: aiConfig.tts_rate,
+      pitch: aiConfig.tts_pitch
+    });
+    if (res === 'failed') {
+      showToast(tr('No pude hablar', 'Could not speak'));
+    }
   };
 
   const toggleVoice = async () => {
     if (listening) {
-      voiceTokenRef.current += 1;
       srRef.current?.stop();
-      recorderRef.current?.stop();
-      // Si el permiso seguía pendiente no hay nada que parar: cerramos igual.
-      setListening(false);
-      return;
-    }
-    setListening(true);
-    showToast(tr('Escuchando… (clic para terminar)', 'Listening… (click to stop)'));
-    const token = ++voiceTokenRef.current;
-    let timer = 0;
-    try {
-      const pending = navigator.mediaDevices.getUserMedia({ audio: true });
-      // Si el permiso se concede tarde (o se cancela), no dejamos el micro abierto.
-      pending.then(s => {
-        if (token !== voiceTokenRef.current) s.getTracks().forEach(track => track.stop());
-      }).catch(() => {});
-      const stream = await Promise.race([
-        pending,
-        new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error('voice-timeout')), VOICE_PERMISSION_MS);
-        })
-      ]);
-      clearTimeout(timer);
-      if (token !== voiceTokenRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
-      startMicLevel(stream);
-      const rec = new MediaRecorder(stream);
-      const chunks = [];
-      rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-      rec.onstop = async () => {
-        stream.getTracks().forEach(track => track.stop());
+      const rec = recorderRef.current;
+      recorderRef.current = null;
+      if (rec) {
+        rec.stop();
+      } else {
+        voiceTokenRef.current += 1;
         stopMicLevel();
         setListening(false);
-        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-        try {
-          const text = await invoke('transcribe_audio', { audio: btoa(binary) });
-          if (text?.trim()) handleTranscript(text);
-          else startWebSpeech();
-        } catch {
-          showToast(tr('Proveedor de voz no disponible, uso el navegador', 'Voice provider unavailable, using the browser'));
-          startWebSpeech();
-        }
-      };
-      recorderRef.current = rec;
-      rec.start();
-      setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, VOICE_MAX_MS);
+      }
+      return;
+    }
+    const token = ++voiceTokenRef.current;
+    const effectiveSttBase = String(aiConfig.stt_base_url || '').trim() || String(aiConfig.base_url || '').trim();
+    const effectiveSttKey = String(aiConfig.stt_api_key || '').trim() || String(aiConfig.api_key || '').trim();
+    const effectiveSttModel = String(aiConfig.stt_model || '').trim();
+    const useApiStt = Boolean(effectiveSttBase && effectiveSttModel && effectiveSttModel !== 'local');
+    const installedWhisper = whisperModels.find(m => m.id === whisperModel && m.installed)
+      || whisperModels.find(m => m.installed)
+      || null;
+
+    if (!useApiStt && !installedWhisper) {
+      if (startWebSpeech()) return;
+      showToast(tr(
+        'Descarga un modelo local (Whisper) o elige un modelo de voz de tu API en Ajustes',
+        'Download a local Whisper model or choose an API voice model in Settings'
+      ));
+      return;
+    }
+
+    let capture;
+    let permTimer = 0;
+    try {
+      const pending = startPcmCapture();
+      pending.then(cap => {
+        if (token !== voiceTokenRef.current) cap.stop();
+      }).catch(() => {});
+      capture = await Promise.race([
+        pending,
+        new Promise((_, reject) => {
+          permTimer = setTimeout(() => reject(new Error('voice-timeout')), VOICE_PERMISSION_MS);
+        })
+      ]);
+      clearTimeout(permTimer);
     } catch (e) {
-      clearTimeout(timer);
-      if (token !== voiceTokenRef.current) return;
+      clearTimeout(permTimer);
+      setListening(false);
       if (e?.message === 'voice-timeout') {
         voiceTokenRef.current += 1;
-        setListening(false);
         showToast(tr('El micrófono no respondió', 'The microphone did not respond'));
+      } else {
+        showToast(tr('No se pudo abrir el micrófono: ', 'Could not open the microphone: ') + localizeError(e?.message || e, lang));
+      }
+      return;
+    }
+    if (token !== voiceTokenRef.current) { capture.stop(); return; }
+    startMicLevel(capture.stream);
+    setListening(true);
+    showToast(tr('Escuchando… (clic para terminar)', 'Listening… (click to stop)'));
+
+    let maxTimer = 0;
+    const finish = async () => {
+      if (token !== voiceTokenRef.current) return;
+      voiceTokenRef.current += 1;
+      clearTimeout(maxTimer);
+      recorderRef.current = null;
+      stopMicLevel();
+      const pcm = capture.stop();
+      setListening(false);
+      if (!pcm || pcm.length < 2400) {
+        showToast(tr('Audio demasiado corto', 'Audio too short'));
         return;
       }
-      startWebSpeech();
-    }
+      showToast(tr('Transcribiendo…', 'Transcribing…'));
+      const sttLang = aiConfig.language || (lang === 'en' ? 'en' : 'es');
+      try {
+        let result = '';
+        if (useApiStt) {
+          try {
+            result = await invoke('transcribe_audio', {
+              audio: pcmToWavBase64(pcm),
+              model: effectiveSttModel,
+              baseUrl: effectiveSttBase,
+              apiKey: effectiveSttKey,
+              language: aiConfig.language || ''
+            });
+          } catch (apiErr) {
+            if (installedWhisper) {
+              showToast(tr('API de voz no disponible, uso Whisper local', 'Voice API unavailable, using local Whisper'));
+              result = await invoke('transcribe_local', {
+                pcmB64: pcmToBase64(pcm),
+                modelId: installedWhisper.id,
+                lang: sttLang
+              });
+            } else {
+              throw apiErr;
+            }
+          }
+        } else {
+          result = await invoke('transcribe_local', {
+            pcmB64: pcmToBase64(pcm),
+            modelId: installedWhisper.id,
+            lang: sttLang
+          });
+        }
+        if (result?.trim()) handleTranscript(result);
+        else showToast(tr('No te he oído bien, prueba de nuevo', 'I could not hear clearly, please try again'));
+      } catch (e) {
+        showToast(tr('No se pudo transcribir: ', 'Could not transcribe: ') + localizeError(e?.message || e, lang));
+      }
+    };
+
+    recorderRef.current = { stop: finish };
+    maxTimer = setTimeout(() => { if (token === voiceTokenRef.current) finish(); }, VOICE_MAX_MS);
   };
 
   useEffect(() => { voiceRef.current = toggleVoice; });
@@ -1065,7 +1255,7 @@ export default function App() {
   // ── Render panel ──
   const renderPanel = () => {
     switch (panel) {
-      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={!!String(aiConfig.api_key || '').trim()} speaking={speaking} lang={lang} memory={memory} onForget={() => setName('')} />;
+      case 'asistente': return <ChatPanel chat={chat} onSend={sendChat} aiEnabled={aiReady} speaking={speaking} lang={lang} memory={memory} onForget={() => setName('')} />;
       case 'musica':    return <MusicaPanel media={media} onControl={controlMedia} lang={lang} />;
       case 'sistema':   return <SistemaPanel stats={stats} lang={lang}
         alwaysOnTop={alwaysOnTop} setAlwaysOnTop={setAlwaysOnTop}
@@ -1092,7 +1282,7 @@ export default function App() {
   const ajustesProps = {
     edge, setEdge, size, setSize, theme, setTheme,
     calConfig, setCalConfig, aiConfig, setAiConfig,
-    onSaveCal: saveCal, onSaveAi: saveAi,
+    onSaveCal: saveCal, onSaveAi: saveAi, onTestVoice: testVoice,
     alwaysOnTop, setAlwaysOnTop, autoHide, setAutoHide,
     weatherCity, setWeatherCity, githubUser, setGithubUser,
     meetingMode, setMeetingMode, systemAlerts, setSystemAlerts,
@@ -1109,7 +1299,9 @@ export default function App() {
         showToast(next ? tr('Barra se iniciará con Windows', 'Barra will start with Windows') : tr('Barra ya no se iniciará con Windows', 'Barra will no longer start with Windows'));
       } catch (e) { showToast(tr('No se pudo cambiar el arranque: ', 'Could not change startup: ') + localizeError(e?.message || e, lang)); }
     },
-    aiModels, aiModelsError, onLoadModels: loadAiModels,
+    aiModels: chatModels, aiModelsError, sttModels,
+    whisperModels, whisperModel, setWhisperModel, downloadingModel,
+    onDownloadModel: downloadModel, onRefreshModels: loadWhisperModels,
     updater
   };
 
@@ -1250,11 +1442,11 @@ export default function App() {
                         : id === 'agenda'
                         ? eventInfo(now, nextEvent, lang).wait
                         : id === 'asistente'
-                        ? (String(aiConfig.api_key || '').trim() ? tr('IA · en línea', 'AI · online') : tr('Local · sin envío', 'Local · no upload'))
+                        ? (aiReady ? tr('IA · en línea', 'AI · online') : tr('Local · sin envío', 'Local · no upload'))
                         : id === 'clima'
                         ? (weather?.error
                             ? (weather.error === 'notfound' ? tr('Ciudad no encontrada', 'City not found') : tr('Sin conexión', 'Offline'))
-                            : weather ? `${weather.temp}° · ${describeWeather(weather.code, lang)}` : tr('Cargando…', 'Loading…'))
+                            : weather ? `${weather.temp}° · ${describeWeather(weather.code, lang)}` : weatherCity ? tr('Cargando…', 'Loading…') : tr('Sin ciudad', 'No city'))
                         : id === 'pomodoro'
                         ? `${fmtTime(pomo.remaining)} · ${pomo.running ? tr('En curso', 'Running') : pomo.mode === 'focus' ? tr('Enfoque', 'Focus') : tr('Descanso', 'Break')}`
                         : id === 'github'
@@ -1270,6 +1462,13 @@ export default function App() {
           </div>
           <div className="sep" data-tauri-drag-region />
           <div className="dock-actions">
+            {import.meta.env.DEV && (
+              <button className="ctrl" title={tr('Recargar vista', 'Reload view')}
+                aria-label={tr('Recargar vista', 'Reload view')}
+                onClick={() => window.location.reload()}>
+                <RefreshCw size={16} />
+              </button>
+            )}
             {updater.available && (
               <button className={'ctrl update' + (updater.status !== 'available' ? ' busy' : '')}
                 title={updater.version ? tr(`Actualizar a ${updater.version}`, `Update to ${updater.version}`) : tr('Actualizar', 'Update')}

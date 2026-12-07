@@ -116,7 +116,7 @@ export async function fetchWeatherFor(name) {
 }
 
 export function useWeather() {
-  const [city, setCityState] = useState(() => load('weather_city', 'Madrid'));
+  const [city, setCityState] = useState(() => load('weather_city', ''));
   const [coords, setCoords] = useState(() => load('weather_coords', null));
   const [weather, setWeather] = useState(null);
   const [refresh, setRefresh] = useState(0);
@@ -135,12 +135,17 @@ export function useWeather() {
 
   useEffect(() => {
     let alive = true;
+    const name = city.trim();
+    if (!name) {
+      setWeather(null);
+      return;
+    }
     (async () => {
       try {
         let place = coords;
-        if (!place || place.name.toLowerCase() !== city.toLowerCase()) {
+        if (!place || place.name.toLowerCase() !== name.toLowerCase()) {
           const geo = await fetch(
-            `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=es&format=json`
+            `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=es&format=json`
           );
           const geoJson = await geo.json();
           const found = geoJson.results?.[0];
@@ -148,7 +153,7 @@ export function useWeather() {
             if (alive) setWeather({ error: 'notfound' });
             return;
           }
-          place = { lat: found.latitude, lon: found.longitude, name: city };
+          place = { lat: found.latitude, lon: found.longitude, name };
           setCoords(place);
           save('weather_coords', place);
         }
@@ -161,7 +166,7 @@ export function useWeather() {
         const data = await response.json();
         if (!alive) return;
         setWeather({
-          city,
+          city: name,
           temp: Math.round(data.current.temperature_2m),
           code: data.current.weather_code,
           desc: describe(data.current.weather_code),

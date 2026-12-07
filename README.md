@@ -69,7 +69,7 @@ Wen in action: she listens, reminds you and keeps you on track — at the edge o
 
 - Borde **arriba/abajo**, tres tamaños (s/m/l) y tema claro/oscuro, **«Según Windows»** o alto contraste.
 - Interfaz en **español e inglés**, con selector en Ajustes. Wen responde en inglés cuando la interfaz está en English.
-- **Perfiles de barra:** Trabajo, Foco y Personal; guarda tu propio perfil.
+- **Perfiles de barra:** guarda y aplica tu propia configuración del dock.
 - **Siempre visible** y **auto-ocultar** al alejar el cursor.
 - Se oculta cuando otra aplicación va a pantalla completa.
 - **Atajos globales:** Alt+Espacio (Asistente), Alt+B (Buscador), Alt+P (Enfoque) y Alt+M (micrófono).

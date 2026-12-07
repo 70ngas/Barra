@@ -1,6 +1,7 @@
 import React from 'react';
 import { Settings } from 'lucide-react';
 import { LANGS, t } from '../../i18n/index.js';
+import { load, save } from '../../utils/helpers.js';
 import { localizeError } from '../../utils/errors.js';
 import { TimeSelects } from '../DateTimeField.jsx';
 
@@ -8,11 +9,13 @@ export default function AjustesForm({
   edge, setEdge, size, setSize, theme, setTheme,
   alwaysOnTop, setAlwaysOnTop, autoHide, setAutoHide,
   calConfig, setCalConfig, aiConfig, setAiConfig,
-  onSaveCal, onSaveAi,
+  onSaveCal, onSaveAi, onTestVoice,
   weatherCity, setWeatherCity, githubUser, setGithubUser,
   meetingMode, setMeetingMode, systemAlerts, setSystemAlerts,
   quiet, setQuiet,
-  aiModels, aiModelsError, onLoadModels,
+  aiModels, aiModelsError, sttModels,
+  whisperModels = [], whisperModel, setWhisperModel, downloadingModel = '',
+  onDownloadModel, onRefreshModels,
   autostart, setAutostart,
   monitors, monitorIndex, setMonitorIndex,
   lang, setLang,
@@ -23,14 +26,6 @@ export default function AjustesForm({
   const en = lang === 'en';
   const BUILTIN_PROFILES = { trabajo: 'Work', foco: 'Focus', personal: 'Personal', actual: 'Current' };
   const profileLabel = p => (en ? BUILTIN_PROFILES[p.id] || p.label : p.label);
-  const detected = (aiModels || []).filter(m => /whisper|transcribe|speech|audio/i.test(m));
-  const base = (aiConfig.base_url || '').toLowerCase();
-  const fallbackStt = base.includes('groq')
-    ? ['whisper-large-v3-turbo', 'whisper-large-v3']
-    : base.includes('openai.com')
-    ? ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe', 'whisper-1']
-    : ['whisper-1', 'whisper-large-v3-turbo'];
-  const sttModels = detected.length ? detected : fallbackStt;
 
   return (
     <>
@@ -152,29 +147,73 @@ export default function AjustesForm({
       <input type="password" placeholder={L('apiKey')} aria-label={L('apiKey')} value={aiConfig.api_key} onChange={e => setAiConfig(c => ({ ...c, api_key: e.target.value }))} />
       <input type="text" placeholder={L('baseUrl')} aria-label={L('baseUrl')} value={aiConfig.base_url} onChange={e => setAiConfig(c => ({ ...c, base_url: e.target.value }))} />
       <div className="aihint">{L('models')}</div>
-      <div className="foot"><button onClick={onSaveAi}>{L('saveAi')}</button></div>
       {aiModelsError && <div className="aihint" role="alert" style={{ color: 'var(--danger)' }}><span aria-hidden="true">⚠ </span>{L('error')}: {localizeError(aiModelsError, lang)}</div>}
-      <select aria-label={L('models')} value={aiConfig.model} onChange={e => setAiConfig(c => ({ ...c, model: e.target.value }))}>
+      <select aria-label={L('models')} value={(aiModels || []).includes(aiConfig.model) ? aiConfig.model : ''} onChange={e => setAiConfig(c => ({ ...c, model: e.target.value }))}>
         <option value="">— {en ? 'choose model' : 'elegir modelo'} —</option>
         {(aiModels || []).map(m => <option key={m} value={m}>{m}</option>)}
-        {aiConfig.model && !(aiModels || []).includes(aiConfig.model) && <option value={aiConfig.model}>{aiConfig.model} ({en ? 'current' : 'actual'})</option>}
       </select>
+      <div className="foot"><button onClick={onSaveAi}>{L('saveAi')}</button></div>
+
+      <p><strong>{en ? 'Voice recognition (API or local)' : 'Reconocimiento de voz (API o local)'}</strong></p>
       <div className="aihint">{L('sttModels')} ({sttModels.length})</div>
-      <select aria-label={L('sttModels')} value={aiConfig.stt_model} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))}>
-        <option value="">— {en ? 'choose voice model' : 'elegir modelo de voz'} —</option>
+      {sttModels.length === 0 && (
+        <div className="aihint">
+          {en
+            ? 'Your API does not include voice models: local Whisper or browser dictation will be used unless you set a voice provider or type a model.'
+            : 'Tu API no incluye modelos de voz: se usará voz local (Whisper o navegador) salvo que configures otro proveedor o escribas el modelo.'}
+        </div>
+      )}
+      <select aria-label={L('sttModels')} value={sttModels.includes(aiConfig.stt_model) ? aiConfig.stt_model : ''} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))}>
+        <option value="">— {en ? 'use local voice' : 'usar voz local'} —</option>
         {sttModels.map(m => <option key={m} value={m}>{m}</option>)}
-        {aiConfig.stt_model && !sttModels.includes(aiConfig.stt_model) && <option value={aiConfig.stt_model}>{aiConfig.stt_model} ({en ? 'current' : 'actual'})</option>}
       </select>
       <input type="text" placeholder={L('sttManual')} aria-label={L('sttManual')} value={aiConfig.stt_model} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))} />
       <div className="aihint">{en ? 'Voice provider (leave blank to use the same as chat)' : 'Proveedor de voz (vacío = el mismo del chat)'}</div>
       <input type="text" placeholder={en ? 'Voice provider URL' : 'URL del proveedor de voz'} aria-label={en ? 'Voice provider URL' : 'URL del proveedor de voz'} value={aiConfig.stt_base_url || ''} onChange={e => setAiConfig(c => ({ ...c, stt_base_url: e.target.value }))} />
       <input type="password" placeholder={en ? 'Voice API key' : 'Clave API de voz'} aria-label={en ? 'Voice API key' : 'Clave API de voz'} value={aiConfig.stt_api_key || ''} onChange={e => setAiConfig(c => ({ ...c, stt_api_key: e.target.value }))} />
-      <p><strong>{en ? "Wen's voice" : 'La voz de Wen'}</strong></p>
-      <div className="aihint">{en ? 'Voice and rhythm for spoken replies' : 'Voz y ritmo de las respuestas habladas'}</div>
+      <div className="aihint">{L('sttLanguage')}</div>
+      <select aria-label={L('sttLanguage')} value={aiConfig.language} onChange={e => setAiConfig(c => ({ ...c, language: e.target.value }))}>
+        <option value="">{en ? 'Automatic' : 'Automática'}</option>
+        <option value="es">Español (es)</option>
+        <option value="en">English (en)</option>
+        <option value="fr">Français (fr)</option>
+        <option value="de">Deutsch (de)</option>
+        <option value="pt">Português (pt)</option>
+        <option value="it">Italiano (it)</option>
+        <option value="ca">Català (ca)</option>
+        <option value="gl">Galego (gl)</option>
+      </select>
+
+      <p><strong>{en ? 'Local voice (Whisper)' : 'Voz local (Whisper)'}</strong></p>
+      <div className="aihint">
+        {en ? 'Transcribes on this PC, no API or key needed. Downloads once.' : 'Transcribe en este equipo, sin API ni clave. Se descarga una sola vez.'}
+      </div>
+      <div className="grid">
+        {whisperModels.map(m => (
+          <button key={m.id} aria-pressed={whisperModel === m.id && m.installed}
+            className={'opt ' + (whisperModel === m.id && m.installed ? 'sel' : '')}
+            title={`${m.id} · ${(m.bytes / 1048576).toFixed(0)} MB`}
+            disabled={!!downloadingModel}
+            onClick={() => {
+              if (m.installed) { setWhisperModel(m.id); save('whisper_model', m.id); }
+              else onDownloadModel(m.id);
+            }}>
+            {downloadingModel === m.id ? (en ? 'Downloading…' : 'Descargando…') : `${m.id}${m.installed ? ' ✓' : ' ↓'}`}
+          </button>
+        ))}
+      </div>
+
+      <p><strong>{en ? "Wen's voice (edge-tts & browser)" : 'La voz de Wen (edge-tts y navegador)'}</strong></p>
+      <div className="aihint">
+        {en ? 'Uses natural Edge voices locally and falls back to the browser voice if offline.' : 'Usa voces naturales de Edge y recurre a la voz del navegador como respaldo local.'}
+      </div>
       <select aria-label={en ? 'Voice' : 'Voz'} value={aiConfig.tts_voice || 'es-ES-XimenaNeural'} onChange={e => setAiConfig(c => ({ ...c, tts_voice: e.target.value }))}>
-        <option value="es-ES-XimenaNeural">Ximena · natural</option>
-        <option value="es-ES-ElviraNeural">{en ? 'Elvira · warm' : 'Elvira · cálida'}</option>
-        <option value="es-ES-AlvaroNeural">{en ? 'Álvaro · deep' : 'Álvaro · grave'}</option>
+        <option value="es-ES-XimenaNeural">Ximena · natural (es-ES)</option>
+        <option value="es-ES-ElviraNeural">{en ? 'Elvira · warm (es-ES)' : 'Elvira · cálida (es-ES)'}</option>
+        <option value="es-ES-AlvaroNeural">{en ? 'Álvaro · deep (es-ES)' : 'Álvaro · grave (es-ES)'}</option>
+        <option value="en-US-AriaNeural">Aria · natural (en-US)</option>
+        <option value="en-GB-SoniaNeural">Sonia · natural (en-GB)</option>
+        <option value="browser">{en ? 'Browser voice only' : 'Solo voz del navegador'}</option>
       </select>
       <select aria-label={en ? 'Speech rate' : 'Ritmo de la voz'} value={aiConfig.tts_rate || '-8%'} onChange={e => setAiConfig(c => ({ ...c, tts_rate: e.target.value }))}>
         <option value="-15%">{en ? 'Calm' : 'Tranquilo'}</option>
@@ -187,18 +226,10 @@ export default function AjustesForm({
         <option value="+0Hz">{en ? 'Natural' : 'Natural'}</option>
         <option value="+3Hz">{en ? 'Brighter' : 'Más clara'}</option>
       </select>
-      <div className="aihint">{L('sttLanguage')}</div>
-      <select aria-label={L('sttLanguage')} value={aiConfig.language} onChange={e => setAiConfig(c => ({ ...c, language: e.target.value }))}>
-        <option value="es">Español (es)</option>
-        <option value="en">English (en)</option>
-        <option value="fr">Français (fr)</option>
-        <option value="de">Deutsch (de)</option>
-        <option value="pt">Português (pt)</option>
-        <option value="it">Italiano (it)</option>
-        <option value="ca">Català (ca)</option>
-        <option value="gl">Galego (gl)</option>
-      </select>
-      <div className="foot"><button onClick={onLoadModels}>{L('loadModels')}</button></div>
+      <div className="foot">
+        <button type="button" onClick={onTestVoice}>{en ? 'Test voice' : 'Probar voz'}</button>
+        <button type="button" onClick={onSaveAi}>{en ? 'Save AI & voice' : 'Guardar IA y voz'}</button>
+      </div>
 
       <p><strong>{en ? 'Updates' : 'Actualizaciones'}</strong></p>
       <div className="aihint" role="status" aria-live="polite">

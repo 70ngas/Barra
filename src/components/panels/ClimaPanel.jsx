@@ -22,7 +22,7 @@ export default function ClimaPanel({ weather, city, onCity, lang }) {
             : (en ? 'No connection to Open-Meteo' : 'Sin conexión con Open-Meteo')}
         </div>
       ) : !weather ? (
-        <div className="sub">{L('loading')}</div>
+        <div className="sub">{city ? L('loading') : (en ? 'Type a city to see the weather' : 'Escribe una ciudad para ver el clima')}</div>
       ) : (
         <>
           <div className="clima-main">

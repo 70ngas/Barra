@@ -121,6 +121,7 @@ export const clearNotice = key => {
  */
 let voiceAudio = null;
 let voiceUrl = null;
+let activeUtterance = null;
 
 // Estado de la voz para animar la cara mientras Wen habla.
 const speechListeners = new Set();
@@ -224,47 +225,121 @@ export function speechText(text, lang = 'es') {
     .trim();
 }
 
+function getBrowserVoices() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return Promise.resolve([]);
+  const existing = window.speechSynthesis.getVoices();
+  if (existing.length) return Promise.resolve(existing);
+  return new Promise(resolve => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      window.speechSynthesis.removeEventListener?.('voiceschanged', done);
+      resolve(window.speechSynthesis.getVoices() || []);
+    };
+    window.speechSynthesis.addEventListener?.('voiceschanged', done);
+    setTimeout(done, 400);
+  });
+}
+
+async function speakWithBrowser(spoken, lang = 'es', voice = {}) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    synth.resume?.();
+    const voices = await getBrowserVoices();
+    const wanted = String(lang || 'es').toLowerCase().replace('_', '-');
+    const root = wanted.split('-')[0];
+    const matches = voices.filter(v => {
+      const vl = v.lang.toLowerCase().replace('_', '-');
+      return vl.startsWith(wanted) || vl.startsWith(root);
+    });
+    const natural = matches.find(v => /neural|natural|google|microsoft|elvira|ximena|helena|lucia|monica|aria|sonia/i.test(v.name));
+    const hint = String(voice?.voice || '').toLowerCase().replace('neural', '').split('-').pop();
+    const hinted = hint && hint !== 'browser' ? matches.find(v => v.name.toLowerCase().includes(hint)) : null;
+    const chosen = hinted || natural || matches[0];
+    if (!voices.length) return false;
+
+    const utter = new SpeechSynthesisUtterance(spoken);
+    activeUtterance = utter;
+    utter.lang = chosen?.lang || (root === 'es' ? 'es-ES' : wanted);
+    if (chosen) utter.voice = chosen;
+    const rate = parseFloat(String(voice?.rate || '').replace('%', ''));
+    const pitch = parseFloat(String(voice?.pitch || '').replace('Hz', ''));
+    utter.rate = Number.isFinite(rate) ? Math.min(1.4, Math.max(0.6, 1 + rate / 100)) : 0.96;
+    utter.pitch = Number.isFinite(pitch) ? Math.min(1.4, Math.max(0.7, 1 + pitch / 10)) : 1.04;
+    utter.volume = 1;
+
+    const gen = ++speechGen;
+    return await new Promise(resolve => {
+      let started = false;
+      const timer = setTimeout(() => {
+        if (!started) {
+          emitSpeech(false, gen);
+          resolve(false);
+        }
+      }, 1500);
+      utter.onstart = () => {
+        started = true;
+        clearTimeout(timer);
+        emitSpeech(true, gen);
+        resolve(true);
+      };
+      utter.onend = () => {
+        clearTimeout(timer);
+        if (activeUtterance === utter) activeUtterance = null;
+        emitSpeech(false, gen);
+      };
+      utter.onerror = () => {
+        clearTimeout(timer);
+        if (activeUtterance === utter) activeUtterance = null;
+        emitSpeech(false, gen);
+        if (!started) resolve(false);
+      };
+      synth.speak(utter);
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function speakText(text, lang = 'es', voice = {}) {
   const spoken = speechText(text, lang);
   if (!spoken) return 'empty';
-  try {
-    const b64 = await invoke('speak', { text: spoken });
-    if (typeof b64 === 'string' && b64.length > 200 && (await playInApp(b64))) return 'native';
-  } catch {}
-  try {
-    await invoke('speak_external', { text: spoken });
-    emitSpeech(true, ++speechGen);
-    return 'external';
-  } catch {}
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  const ttsArgs = {
+    text: spoken,
+    lang,
+    voice: voice?.voice || undefined,
+    rate: voice?.rate || undefined,
+    pitch: voice?.pitch || undefined
+  };
+  // 1. Voces neuronales de edge-tts (salvo que se elija solo navegador).
+  if (voice?.voice !== 'browser') {
+    let b64 = '';
     try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(spoken);
-      const wanted = String(lang || 'es').toLowerCase().replace('_', '-');
-      const root = wanted.split('-')[0];
-      const voices = window.speechSynthesis.getVoices();
-      const matches = voices.filter(v => {
-        const vl = v.lang.toLowerCase().replace('_', '-');
-        return vl.startsWith(wanted) || vl.startsWith(root);
-      });
-      const natural = matches.find(v => /neural|natural|google|microsoft|elvira|ximena|helena|lucia|monica/i.test(v.name));
-      const hint = String(voice.voice || '').toLowerCase().replace('neural', '').split('-').pop();
-      const hinted = hint ? matches.find(v => v.name.toLowerCase().includes(hint)) : null;
-      const chosen = hinted || natural || matches[0];
-      utter.lang = chosen?.lang || (root === 'es' ? 'es-ES' : wanted);
-      if (chosen) utter.voice = chosen;
-      const rate = parseFloat(String(voice.rate || '').replace('%', ''));
-      const pitch = parseFloat(String(voice.pitch || '').replace('Hz', ''));
-      utter.rate = Number.isFinite(rate) ? Math.min(1.4, Math.max(0.6, 1 + rate / 100)) : 0.96;
-      utter.pitch = Number.isFinite(pitch) ? Math.min(1.4, Math.max(0.7, 1 + pitch / 10)) : 1.04;
-      utter.volume = 1;
-      const gen = ++speechGen;
-      utter.onstart = () => emitSpeech(true, gen);
-      utter.onend = () => emitSpeech(false, gen);
-      utter.onerror = () => emitSpeech(false, gen);
-      window.speechSynthesis.speak(utter);
-      return 'browser';
+      b64 = await invoke('speak', ttsArgs);
     } catch {}
+    if (typeof b64 === 'string' && b64.length > 200) {
+      if (await playInApp(b64)) return 'native';
+      try {
+        await invoke('speak_external', ttsArgs);
+        emitSpeech(true, ++speechGen);
+        return 'external';
+      } catch {}
+    }
+  }
+  // 2. Respaldo: la voz local del navegador (Web Speech API).
+  if (await speakWithBrowser(spoken, lang, voice)) return 'browser';
+  // 3. Último respaldo local: voz nativa de Windows (System.Speech).
+  try {
+    const gen = ++speechGen;
+    emitSpeech(true, gen);
+    await invoke('speak_sapi', { text: spoken });
+    emitSpeech(false, gen);
+    return 'sapi';
+  } catch {
+    emitSpeech(false);
   }
   return 'failed';
 }

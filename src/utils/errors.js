@@ -7,14 +7,24 @@
 const EXACT = {
   'Falta la clave de la API': 'API key missing',
   'Guarda primero la clave y la URL base': 'Save the API key and base URL first',
+  'Falta la clave o la URL base': 'API key or base URL missing',
+  'Falta la URL base': 'Base URL missing',
+  'Falta la URL base de la API': 'API base URL missing',
+  'Falta la URL base de la API de voz': 'Voice API base URL missing',
   'Solo disponible en Windows': 'Only available on Windows',
   'Acción multimedia desconocida': 'Unknown media action',
   'Faltan Client ID o Client Secret': 'Client ID or Client Secret missing',
   'No se pudo abrir el navegador': 'Could not open the browser',
   'Conecta Google Calendar primero': 'Connect Google Calendar first',
   'Falta la clave o la URL base de la API de voz': 'Voice API key or base URL missing',
+  'Falta el modelo de transcripción de voz': 'Voice transcription model missing',
+  'Falta elegir un modelo de chat': 'Chat model not selected',
   'No se pudo generar la voz': 'Could not generate the voice',
+  'Falta la voz de Wen': "Wen's voice is not configured",
   'Audio vacío': 'Empty audio',
+  'Audio demasiado corto': 'Audio too short',
+  'El modelo local no está descargado': 'Local model is not downloaded',
+  'Respuesta inesperada del modelo': 'Unexpected response from the model',
   'La API bloqueó la transcripción (Cloudflare 1010). Prueba con otro proveedor o usa el dictado del navegador.':
     'The API blocked transcription (Cloudflare 1010). Try another provider or use browser dictation.'
 };
