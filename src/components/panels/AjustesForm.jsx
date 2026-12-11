@@ -183,7 +183,6 @@ export default function AjustesForm({
       <datalist id="stt-model-choices">
         {sttModels.map(m => <option key={m} value={m} />)}
       </datalist>
-      <input type="text" placeholder={L('sttManual')} aria-label={L('sttManual')} value={aiConfig.stt_model} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))} />
       <div className="aihint">{en ? 'Voice provider (leave blank to use the same as chat)' : 'Proveedor de voz (vacío = el mismo del chat)'}</div>
       <input type="text" placeholder={en ? 'Voice provider URL' : 'URL del proveedor de voz'} aria-label={en ? 'Voice provider URL' : 'URL del proveedor de voz'} value={aiConfig.stt_base_url || ''} onChange={e => setAiConfig(c => ({ ...c, stt_base_url: e.target.value }))} />
       <input type="password" placeholder={en ? 'Voice API key' : 'Clave API de voz'} aria-label={en ? 'Voice API key' : 'Clave API de voz'} value={aiConfig.stt_api_key || ''} onChange={e => setAiConfig(c => ({ ...c, stt_api_key: e.target.value }))} />
