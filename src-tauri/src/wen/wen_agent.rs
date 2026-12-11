@@ -686,7 +686,7 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
         String::new()
     };
 
-    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara.";
+    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto del final incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo.";
 
     // El contexto local es volátil (hora, tareas, eventos): va al final del
     // último mensaje para no romper la caché del prompt en cada turno.
@@ -1640,7 +1640,7 @@ fn local_reply(text: &str, lang: &str) -> Option<String> {
     })
 }
 
-pub async fn run(text: &str, lang: &str, city: &str) -> WenResult {
+pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> WenResult {
     let cfg = crate::load_ai_config();
     let en = lang == "en";
 
@@ -1721,6 +1721,13 @@ pub async fn run(text: &str, lang: &str, city: &str) -> WenResult {
             if city.is_empty() { "desconocida" } else { city },
             if facts.is_empty() { "nada" } else { &facts }
         )
+    };
+
+    // Contexto de módulos que solo la interfaz conoce (GitHub, Pomodoro,
+    // cuotas IA, eventos iCal, clima actual): va con el contexto local.
+    let context = match extra_context.trim() {
+        "" => context,
+        extra => format!("{}\n{}", context, extra),
     };
 
     let system_prompt = build_system_prompt(lang, "");
@@ -2120,7 +2127,7 @@ mod tests {
         std::fs::write(tmp.join("barra").join("ai.json"), cfg.to_string()).unwrap();
 
         let t0 = std::time::Instant::now();
-        let added = tauri::async_runtime::block_on(run("Añade la tarea: comprar pan", "es", ""));
+        let added = tauri::async_runtime::block_on(run("Añade la tarea: comprar pan", "es", "", ""));
         println!("[tiempo] crear tarea: {:.1}s", t0.elapsed().as_secs_f64());
         assert_eq!(added.source, "api", "respuesta del agente: {}", added.text);
 
@@ -2133,11 +2140,11 @@ mod tests {
 
         // Marcarla como hecha y borrarla con el mismo lenguaje que usa el usuario.
         let t1 = std::time::Instant::now();
-        let done = tauri::async_runtime::block_on(run("marca comprar pan como hecha", "es", ""));
+        let done = tauri::async_runtime::block_on(run("marca comprar pan como hecha", "es", "", ""));
         println!("[tiempo] marcar hecha: {:.1}s", t1.elapsed().as_secs_f64());
         assert_eq!(done.source, "api", "respuesta del agente: {}", done.text);
         let t2 = std::time::Instant::now();
-        let cleared = tauri::async_runtime::block_on(run("borra las tareas finalizadas", "es", ""));
+        let cleared = tauri::async_runtime::block_on(run("borra las tareas finalizadas", "es", "", ""));
         println!("[tiempo] borrar finalizadas: {:.1}s", t2.elapsed().as_secs_f64());
         assert_eq!(cleared.source, "api", "respuesta del agente: {}", cleared.text);
 
@@ -2171,7 +2178,7 @@ mod tests {
         std::fs::write(tmp.join("barra").join("ai.json"), cfg.to_string()).unwrap();
 
         let t0 = std::time::Instant::now();
-        let added = tauri::async_runtime::block_on(run("Añade la tarea: cita médica", "es", ""));
+        let added = tauri::async_runtime::block_on(run("Añade la tarea: cita médica", "es", "", ""));
         println!("[tiempo] crear: {:.1}s -> {}", t0.elapsed().as_secs_f64(), added.text);
         assert_eq!(added.source, "api");
 
@@ -2179,6 +2186,7 @@ mod tests {
         let renamed = tauri::async_runtime::block_on(run(
             "Cambia el nombre de la cita médica por limpieza facial",
             "es",
+            "",
             "",
         ));
         println!("[tiempo] renombrar: {:.1}s -> {}", t1.elapsed().as_secs_f64(), renamed.text);

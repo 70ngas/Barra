@@ -13,6 +13,7 @@ import { chatModelsOnly, voiceModelsOnly } from './utils/models.js';
 import { startPcmCapture, pcmToBase64, pcmToWavBase64 } from './utils/audio.js';
 import { findEventByTitle, eventEditCommand } from './utils/events.js';
 import { pickInstalledWidgets } from './utils/installModules.js';
+import { buildModuleContext } from './utils/wenContext.js';
 import { getLanguage, setLanguage, t } from './i18n/index.js';
 import {
   pad, fmtTime, speakTime, norm, load, save, findApp,
@@ -915,7 +916,14 @@ export default function App() {
     let answer;
     try {
       const result = await invoke('wen_input', {
-        text: t, lang, city: weatherCity || ''
+        text: t, lang, city: weatherCity || '',
+        // Lo que el backend no ve (GitHub, Pomodoro, cuotas, iCal, clima):
+        // sin esto Wen no tenía acceso a esos módulos y se lo inventaba.
+        context: buildModuleContext({
+          lang, githubUser, githubEvents: ghEvents, githubLabel: ghLabel,
+          githubError: ghError, pomodoro: pomo, aiLimits,
+          upcomingEvents, weather,
+        }),
       });
       const actions = Array.isArray(result?.actions) ? result.actions : [];
       for (const act of actions) {
@@ -976,7 +984,7 @@ export default function App() {
       }
     }
     return answer;
-  }, [lang, weatherCity, appsList, tr, getWindowDims, edge, panel, picker, settings, refreshAgentData]);
+  }, [lang, weatherCity, appsList, tr, getWindowDims, edge, panel, picker, settings, refreshAgentData, githubUser, ghEvents, ghLabel, ghError, pomo, aiLimits, upcomingEvents, weather]);
 
   const sendChatRef = useRef(sendChat);
   useEffect(() => { sendChatRef.current = sendChat; }, [sendChat]);

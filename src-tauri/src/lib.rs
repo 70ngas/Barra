@@ -99,8 +99,8 @@ pub struct AiLimits {
 }
 
 #[tauri::command]
-async fn wen_input(app: tauri::AppHandle, text: String, lang: String, city: String) -> wen::wen_agent::WenResult {
-    let result = wen::wen_agent::run(&text, &lang, &city).await;
+async fn wen_input(app: tauri::AppHandle, text: String, lang: String, city: String, context: Option<String>) -> wen::wen_agent::WenResult {
+    let result = wen::wen_agent::run(&text, &lang, &city, context.as_deref().unwrap_or("")).await;
     eprintln!("[wen_input] texto='{}' lang='{}' -> source={} texto_resp='{}'", text, lang, result.source, result.text);
     let _ = app.emit("wen-tools", &result);
     result
