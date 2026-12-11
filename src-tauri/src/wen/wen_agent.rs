@@ -55,6 +55,15 @@ fn with_context(text: &str, context: &str) -> String {
     }
 }
 
+/// Quita el contexto pegado al final de un mensaje guardado: es de turnos
+/// pasados (ya caducó) y a un modelo pequeño le estorba más que ayuda.
+fn strip_context_suffix(content: &str) -> String {
+    match content.find(CONTEXT_MARKER) {
+        Some(i) => content[..i].trim_end().to_string(),
+        None => content.to_string(),
+    }
+}
+
 fn load_chat_history() -> Vec<serde_json::Value> {
     let stored: Vec<serde_json::Value> = std::fs::read_to_string(super::data_dir().join(format!("{}.json", CHAT_HISTORY_FILE)))
         .ok()
@@ -64,6 +73,15 @@ fn load_chat_history() -> Vec<serde_json::Value> {
     let mut history: Vec<serde_json::Value> = stored
         .into_iter()
         .filter(|m| m.get("role").and_then(|r| r.as_str()) != Some("system"))
+        .map(|mut m| {
+            if m.get("role").and_then(|r| r.as_str()) == Some("user") {
+                if let Some(c) = m.get("content").and_then(|c| c.as_str()).map(str::to_string) {
+                    let cleaned = strip_context_suffix(&c);
+                    m["content"] = serde_json::Value::String(cleaned);
+                }
+            }
+            m
+        })
         .collect();
     trim_history(&mut history);
     history
@@ -686,7 +704,7 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
         String::new()
     };
 
-    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto del final incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo.";
+    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto.";
 
     // El contexto local es volátil (hora, tareas, eventos): va al final del
     // último mensaje para no romper la caché del prompt en cada turno.
@@ -1730,7 +1748,10 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
         extra => format!("{}\n{}", context, extra),
     };
 
-    let system_prompt = build_system_prompt(lang, "");
+    // El contexto va en el prompt de sistema, no pegado al mensaje del
+    // usuario: un modelo pequeño lo obedece mucho mejor ahí (al final del
+    // mensaje lo leía mal y agradecía a medias o negaba datos que sí tenía).
+    let system_prompt = build_system_prompt(lang, &context);
     let all_tools = build_tool_schemas();
     let mut tools_schema = select_tools(text, &all_tools);
     let topic_matched = tools_schema.len() < all_tools.len();
@@ -1746,7 +1767,7 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
     // Cargar historial y añadir nuevo mensaje
     let mut messages: Vec<serde_json::Value> = load_chat_history();
     messages.insert(0, serde_json::json!({ "role": "system", "content": system_prompt }));
-    add_user_message(&mut messages, &with_context(text, &context));
+    add_user_message(&mut messages, text);
 
     let mut tool_names: Vec<String> = Vec::new();
     let mut actions: Vec<WenAction> = Vec::new();
@@ -1985,6 +2006,13 @@ mod tests {
         assert!(text.starts_with("borra las tareas"));
         assert!(text.contains("Hora local: 10:00"));
         assert_eq!(with_context("hola", ""), "hola");
+    }
+
+    #[test]
+    fn stored_context_is_stripped_from_history() {
+        let stored = with_context("¿cuál fue el último push?", "GitHub (70ngas): push hoy");
+        assert_eq!(strip_context_suffix(&stored), "¿cuál fue el último push?");
+        assert_eq!(strip_context_suffix("sin contexto"), "sin contexto");
     }
 
     #[test]
