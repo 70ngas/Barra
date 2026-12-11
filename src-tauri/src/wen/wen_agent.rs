@@ -6,9 +6,8 @@
 //! - Loop de herramientas ilimitado hasta respuesta final
 //! - Memoria persistente con nombre de usuario e inteligencia factual
 
-use super::{load, save, load_json_array, save_json, load_state, save_state, WenAction, WenState, ToolFunction, data_dir};
+use super::{save_state, WenAction, WenState, ToolFunction};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 // Helper para eliminar campos no soportados por OpenAI-compatible APIs
 // Nemotron y otros modelos devuelven reasoning_content que causa error 400
@@ -20,13 +19,6 @@ fn is_local_ai_url(url: &str) -> bool {
         || url.contains("0.0.0.0")
         || url.contains("::1")
         || url.contains("local.ai")
-}
-
-fn clean_assistant_message(msg: serde_json::Value) -> serde_json::Value {
-    let mut m = msg;
-    m["reasoning"] = serde_json::Value::Null;
-    m["reasoning_content"] = serde_json::Value::Null;
-    m
 }
 
 // ────────────────────────────────────────────────────────────────────────────────
@@ -165,15 +157,6 @@ fn add_assistant_message(history: &mut Vec<serde_json::Value>, text: &str, tool_
         msg["content"] = serde_json::Value::Null; // Cuando hay tool_calls, el contenido suele ser null
     }
     history.push(msg);
-}
-
-fn add_tool_result(history: &mut Vec<serde_json::Value>, call_id: &str, tool_name: &str, result: &str) {
-    history.push(serde_json::json!({
-        "role": "tool",
-        "tool_call_id": call_id,
-        "name": tool_name,
-        "content": result
-    }));
 }
 
 // ────────────────────────────────────────────────────────────────────────────────

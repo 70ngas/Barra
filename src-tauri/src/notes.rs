@@ -1,7 +1,5 @@
 //! Commands Tauri para gestión de notas
 
-use serde::Serialize;
-
 #[tauri::command]
 pub fn write_note(text: String) -> Result<String, String> {
     if text.trim().is_empty() {

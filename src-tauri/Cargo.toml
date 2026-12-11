@@ -32,4 +32,3 @@ urlencoding = "2"
 # Para embeddings semánticos reales, se recomienda instalar manualmente
 # o usar una versión estable cuando esté disponible
 
-ndarray = "0.15"
