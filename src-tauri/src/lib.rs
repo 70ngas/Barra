@@ -15,7 +15,6 @@ mod wen;
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 use std::path::PathBuf;
-use std::process::Command;
 use windows::Win32::Foundation::{POINT, RECT};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -87,118 +86,6 @@ fn load_ai_config() -> AiConfig {
 #[tauri::command]
 fn save_ai_config(config: AiConfig) -> Result<(), String> {
     write_ai_config(&config)
-}
-
-#[tauri::command]
-async fn ask_ai(
-    prompt: String,
-    context: String,
-    mode: String,
-    lang: Option<String>,
-    api_key: Option<String>,
-    base_url: Option<String>,
-    model: Option<String>,
-) -> Result<String, String> {
-    let cfg = load_ai_config();
-    let pick = |ov: Option<String>, stored: &str| -> String {
-        ov.map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| stored.trim().to_string())
-    };
-    let effective_base = pick(base_url, &cfg.base_url);
-    let effective_key = pick(api_key, &cfg.api_key);
-    let effective_model = pick(model, &cfg.model);
-    if effective_base.is_empty() {
-        return Err("Falta la URL base de la API".into());
-    }
-    if effective_model.is_empty() {
-        return Err("Falta elegir un modelo de chat".into());
-    }
-
-    let url = format!("{}/chat/completions", effective_base.trim_end_matches('/'));
-    let client = reqwest::Client::new();
-    let system = match mode.as_str() {
-        "event" => format!(
-            "Eres un asistente que agenda eventos. Responde SOLO con un objeto JSON válido con la forma {{\"title\":\"...\",\"start\":\"YYYY-MM-DDTHH:MM:SS\"}}, sin texto adicional. Usa la hora local indicada como referencia y elige una fecha futura. Datos locales:\n{}",
-            context
-        ),
-        "task" => format!(
-            "Extrae una tarea de lo que te piden. Responde SOLO con un objeto JSON válido con la forma {{\"title\":\"...\",\"due\":\"YYYY-MM-DDTHH:MM:SS\"}}, sin texto adicional. Usa la hora local indicada como referencia. Si no se menciona una hora explícita, due debe ser null. No inventes horas. Datos locales:\n{}",
-            context
-        ),
-        "app" => format!(
-            "Extrae el nombre de la aplicación que quieren abrir. Responde SOLO con un objeto JSON válido con la forma {{\"name\":\"...\"}}, sin texto adicional. Usa el nombre corto de la app, sin palabras como 'abrir' o 'aplicación'. Apps disponibles: {}",
-            context
-        ),
-        _ => {
-            if lang.as_deref() == Some("en") {
-                format!(
-                    "Your name is Wen and you are Barra's assistant. Be brief and useful. Always answer in English, in at most 4 sentences. If asked your name, say Wen; if asked about the model, say it may change depending on the configuration, without making up figures. Write times without zero minutes: say 'at 10', never 'at 10:00'. You can add tasks and notes and schedule events in Barra's local calendar: the app saves them for you. The iCal calendar is read-only; do not say you lack write access to tasks or notes. Never claim you have already scheduled an event: if the user only gives you details, ask them to say 'schedule' so the app saves it. Local user data:\n{}",
-                    context
-                )
-            } else {
-                format!(
-                    "Te llamas Wen y eres la asistente de Barra. Eres breve y útil. Responde siempre en español, en máximo 4 frases. Si te preguntan cómo te llamas, di Wen; si preguntan por el modelo, di que puede cambiar según la configuración, sin inventar cifras. Escribe las horas sin minutos cuando sean en punto: di «a las 10», nunca «a las 10:00» ni «y 0». Puedes añadir tareas y notas y agendar eventos en el calendario local de Barra: la app los guarda por ti. El calendario iCal es de solo lectura; no digas que no tienes acceso de escritura a tareas o notas. Nunca afirmes que ya agendaste un evento: si el usuario solo te da datos, pídele que diga «agendar» para que la app lo guarde. Datos locales del usuario:\n{}",
-                    context
-                )
-            }
-        }
-    };
-
-    let mut body = serde_json::json!({
-        "model": effective_model,
-        "messages": [
-            { "role": "system", "content": system },
-            { "role": "user", "content": prompt }
-        ],
-        "temperature": 0.6,
-        "max_tokens": 300
-    });
-
-    let mut value = send_chat(&client, &url, &effective_key, &body).await?;
-    let mut content = value["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string();
-    // Modelos de razonamiento: si gastaron los tokens pensando, reintenta con más margen.
-    // OpenRouter usa "reasoning"; los compatibles con OpenAI, "reasoning_content".
-    let has_reasoning = {
-        let message = &value["choices"][0]["message"];
-        message["reasoning_content"].is_string() || message["reasoning"].is_string()
-    };
-    if content.trim().is_empty() && has_reasoning {
-        body["max_tokens"] = serde_json::json!(1500);
-        value = send_chat(&client, &url, &effective_key, &body).await?;
-        content = value["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string();
-    }
-    if content.trim().is_empty() {
-        return Err("Respuesta inesperada del modelo".into());
-    }
-    Ok(content)
-}
-
-async fn send_chat(
-    client: &reqwest::Client,
-    url: &str,
-    api_key: &str,
-    body: &serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    let mut request = client
-        .post(url)
-        .header("Content-Type", "application/json");
-    // Los servidores locales (LM Studio, Ollama…) no piden clave.
-    if !api_key.trim().is_empty() {
-        request = request.header("Authorization", format!("Bearer {}", api_key.trim()));
-    }
-    let response = request
-        .json(body)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = response.status();
-    let text = response.text().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        let detail: String = text.chars().take(200).collect();
-        return Err(format!("API devolvió {}: {}", status, detail));
-    }
-    serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -2,12 +2,10 @@
 //!
 //! Usa all-MiniLM-L6-v2 con ONNX Runtime (experimental) o búsqueda por keyword como fallback.
 
-use ndarray::Array2;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 const EMBEDDINGS_DIR: &str = "embeddings";
-const MODEL_NAME: &str = "all-MiniLM-L6-v2";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EmbeddingVector {

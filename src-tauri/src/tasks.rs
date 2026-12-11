@@ -92,7 +92,7 @@ pub fn complete_task(index: Option<usize>, title: Option<String>) -> Result<Stri
 
 #[tauri::command]
 pub fn update_task(
-    index: Option<usize>,
+    _index: Option<usize>,
     title: Option<String>,
     new_title: Option<String>,
     due: Option<String>,
@@ -106,11 +106,6 @@ pub fn update_task(
 
     let mut found = false;
     for task in tasks.iter_mut() {
-        let matches_index = index.map(|idx| {
-            // No tenemos el índice directamente en el iterador, así que buscamos por posición
-            true // Esto se manejará diferente
-        }).unwrap_or(false);
-
         // Simplificado: buscamos por título parcial
         if let Some(ref t) = title {
             if task.t.to_lowercase().contains(&t.to_lowercase()) {

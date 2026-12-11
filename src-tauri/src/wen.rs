@@ -8,7 +8,7 @@ use std::path::PathBuf;
 pub mod wen_agent;
 
 // Re-exportar tipos necesarios del agente
-pub use wen_agent::{execute_tool, WenResult, ToolCallInfo};
+pub use wen_agent::execute_tool;
 
 // Funciones de memoria semántica (implementadas directamente en wen_agent.rs o como commands Tauri)
 // Estas están ahora disponibles como commands: embed_text, store_semantic_fact, search_semantic_memory, etc.
