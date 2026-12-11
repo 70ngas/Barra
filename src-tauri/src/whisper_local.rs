@@ -4,10 +4,12 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-const MODELS: &[(&str, &str)] = &[
-    ("tiny", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin"),
-    ("base", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"),
-    ("small", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"),
+const MODELS: &[(&str, &str, &str, &str)] = &[
+    // (id, url, tamaño_aprox_mb, descripción)
+    ("tiny",   "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",   "75",  "Más rápido, precisión básica"),
+    ("base",   "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",   "142", "Equilibrio velocidad/precisión"),
+    ("small",  "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",  "466", "Buena precisión, más lento"),
+    ("medium", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin", "1500","Mejor precisión, requiere +4GB RAM"),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -15,6 +17,8 @@ pub struct WhisperModelInfo {
     pub id: String,
     pub installed: bool,
     pub bytes: u64,
+    pub size_mb: String,
+    pub description: String,
 }
 
 fn models_dir() -> PathBuf {
@@ -24,7 +28,7 @@ fn models_dir() -> PathBuf {
 }
 
 fn model_path(id: &str) -> PathBuf {
-    let safe = MODELS.iter().find(|(key, _)| *key == id).map(|(key, _)| *key).unwrap_or("base");
+    let safe = MODELS.iter().find(|(key, _, _, _)| *key == id).map(|(key, _, _, _)| *key).unwrap_or("tiny");
     models_dir().join(format!("ggml-{}.bin", safe))
 }
 
@@ -32,13 +36,15 @@ fn model_path(id: &str) -> PathBuf {
 pub fn list_whisper_models() -> Vec<WhisperModelInfo> {
     MODELS
         .iter()
-        .map(|(id, _)| {
+        .map(|(id, _, size_mb, description)| {
             let path = model_path(id);
             let meta = std::fs::metadata(&path).ok();
             WhisperModelInfo {
                 id: (*id).to_string(),
                 installed: meta.is_some(),
                 bytes: meta.map(|m| m.len()).unwrap_or(0),
+                size_mb: (*size_mb).to_string(),
+                description: (*description).to_string(),
             }
         })
         .collect()
@@ -48,8 +54,8 @@ pub fn list_whisper_models() -> Vec<WhisperModelInfo> {
 pub async fn download_whisper_model(id: String) -> Result<(), String> {
     let url = MODELS
         .iter()
-        .find(|(key, _)| *key == id)
-        .map(|(_, url)| *url)
+        .find(|(key, _, _, _)| *key == id)
+        .map(|(_, url, _, _)| *url)
         .ok_or_else(|| "Modelo de voz desconocido".to_string())?;
     let path = model_path(&id);
     std::fs::create_dir_all(models_dir()).map_err(|e| e.to_string())?;
@@ -71,10 +77,28 @@ pub async fn download_whisper_model(id: String) -> Result<(), String> {
     Ok(())
 }
 
-// Cachés de contexto por modelo: cargar un modelo es caro, se reutiliza mientras no cambie.
+// El modelo se carga bajo demanda para una transcripción y se libera al terminar (UnloadWhisperOnDrop).
 static CONTEXTS: OnceLock<Mutex<std::collections::HashMap<String, Arc<Mutex<whisper_rs::WhisperContext>>>>> = OnceLock::new();
 
+fn clear_whisper_contexts() {
+    if let Some(map) = CONTEXTS.get() {
+        if let Ok(mut cache) = map.lock() {
+            cache.clear();
+        }
+    }
+}
+
+/// Libera el modelo al salir del scope, también si la transcripción falla.
+struct UnloadWhisperOnDrop;
+
+impl Drop for UnloadWhisperOnDrop {
+    fn drop(&mut self) {
+        clear_whisper_contexts();
+    }
+}
+
 fn context(model_id: &str) -> Result<Arc<Mutex<whisper_rs::WhisperContext>>, String> {
+    eprintln!("[WHISPER DEBUG] loading model: {}", model_id);
     let map = CONTEXTS.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     if let Ok(cache) = map.lock() {
         if let Some(ctx) = cache.get(model_id) {
@@ -116,6 +140,7 @@ fn clean_whisper_text(raw: &str) -> String {
 /// Transcribe PCM f32 mono a 16 kHz con el modelo local.
 #[tauri::command]
 pub async fn transcribe_local(pcm_b64: String, model_id: String, lang: String) -> Result<String, String> {
+    eprintln!("[WHISPER DEBUG] transcribe_local called with model_id: {}", model_id);
     tauri::async_runtime::spawn_blocking(move || {
         use base64::Engine as _;
 
@@ -131,6 +156,7 @@ pub async fn transcribe_local(pcm_b64: String, model_id: String, lang: String) -
             .collect();
 
         let ctx = context(&model_id)?;
+        let _unload = UnloadWhisperOnDrop;
         let guard = ctx.lock().map_err(|e| e.to_string())?;
         let mut state = guard.create_state().map_err(|e| e.to_string())?;
 
@@ -180,10 +206,13 @@ mod tests {
     #[test]
     fn model_paths_are_safe_and_listed() {
         assert!(model_path("tiny").ends_with("ggml-tiny.bin"));
-        assert!(model_path("../../mal").ends_with("ggml-base.bin"));
+        assert!(model_path("../../mal").ends_with("ggml-tiny.bin"));
         let list = list_whisper_models();
-        assert_eq!(list.len(), 3);
-        assert!(list.iter().any(|m| m.id == "tiny"));
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[0].id, "tiny");
+        assert_eq!(list[1].id, "base");
+        assert_eq!(list[2].id, "small");
+        assert_eq!(list[3].id, "medium");
     }
 
     #[test]

@@ -16,7 +16,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", features = ["json", "multipart"] }
+reqwest = { version = "0.12", features = ["json", "multipart", "rustls-tls"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["clock"] }
 sysinfo = { version = "0.40", features = ["gpu"] }
@@ -26,3 +26,10 @@ windows = { version = "0.62", features = ["Media_Control", "Foundation", "Win32_
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 whisper-rs = "0.16"
 tauri-plugin-process = "2"
+urlencoding = "2"
+
+# Nota: ONNX Runtime 2.0.0-rc.15 es experimental
+# Para embeddings semánticos reales, se recomienda instalar manualmente
+# o usar una versión estable cuando esté disponible
+
+ndarray = "0.15"

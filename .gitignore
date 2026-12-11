@@ -20,6 +20,8 @@ src-tauri/updater.key.pub
 COMANDOS.txt
 FASES.md
 Iniciar-Barra.bat
+arrancar.bat
+.tmp-tests/
 
 # Editores y sistema
 .vscode/

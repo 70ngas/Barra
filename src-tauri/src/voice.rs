@@ -184,7 +184,12 @@ fn speakable(text: &str) -> String {
 
 /// Carpeta dedicada a los audios temporales de la voz.
 fn voice_dir() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join("barra-voice");
+    let configured = std::env::var("BARRA_VOICE_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let dir = configured
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("barra-voice"));
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -426,13 +431,17 @@ mod tests {
 
     #[test]
     fn clean_voice_files_removes_leftovers() {
+        let dir = std::env::current_dir().unwrap().join("target/test-tmp/voice");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::env::set_var("BARRA_VOICE_DIR", &dir);
         let dir = voice_dir();
         let current = dir.join("barra-voice-test.mp3");
         std::fs::write(&current, b"x").unwrap();
-        let legacy = std::env::temp_dir().join("barra_voice_test_tmp.mp3");
+        let legacy = dir.join("barra_voice_test_tmp.mp3");
         std::fs::write(&legacy, b"x").unwrap();
         clean_voice_files();
         assert!(!current.exists());
         assert!(!legacy.exists());
+        std::env::remove_var("BARRA_VOICE_DIR");
     }
 }

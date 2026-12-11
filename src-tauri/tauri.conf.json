@@ -13,18 +13,18 @@
     "windows": [
       {
         "label": "main",
-        "title": "Barra",
-        "width": 1600,
-        "height": 96,
-        "alwaysOnTop": false,
-        "transparent": true,
-        "decorations": false,
-        "resizable": true,
-        "skipTaskbar": true,
-        "x": 0,
-        "y": 0,
-        "shadow": false,
-        "dragDropEnabled": false
+                "title": "Barra",
+                        "width": 1536,
+                        "height": 96,
+                        "alwaysOnTop": false,
+                        "transparent": true,
+                        "decorations": false,
+                        "resizable": true,
+                        "skipTaskbar": true,
+                        "x": 0,
+                        "y": 0,
+                        "shadow": false,
+                        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -54,8 +54,9 @@
         "displayLanguageSelector": false,
         "installerHooks": "nsis/hooks.nsh",
         "startMenuFolder": "Barra",
-        "compression": "lzma"
-      }
+        "compression": "lzma",
+                "installMode": "currentUser"
+              }
     }
   },
   "plugins": {

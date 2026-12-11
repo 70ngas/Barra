@@ -472,59 +472,21 @@ export function weatherCityFrom(q) {
   return city.length >= 2 ? city : '';
 }
 
+// Respuesta local de emergencia. NO interpreta intenciones: solo da la hora,
+// un saludo y un resumen cuando no hay API. Todo lo demás lo decide Wen con herramientas.
 export function respond(q, tasks, notes, now, event, weather, lang = 'es') {
-  const s = q.toLowerCase().trim();
+  const s = String(q || '').toLowerCase().trim().replace(/^[¿?¡!.,\s]+|[\\s.,;:!?]+$/g, '');
   const en = lang === 'en';
-  if (/^(hola|buenas|hey|hi|hello)/.test(s)) return { text: en ? 'Hi, I am Wen, your assistant. I am in local mode: I answer with what is on the bar, without calling any service.' : 'Hola, soy Wen, tu asistente. Estoy en modo local: respondo con lo que hay en la barra, sin llamar a ningún servicio.' };
-  if (/(resum|resumen|mi día|el día|day summary|summarize)/.test(s)) return { text: summarize(tasks, notes, now, event, lang) };
-  if (/(añad|agreg|crea|anota|apunt|recuérd|recordar).*tarea|^tarea\s*:|^recuérdame|^recordarme|add task|remind me/.test(s)) {
-    const m =
-      s.match(/(?:añad\w*|agreg\w*|crea\w*|anota\w*|apunt\w*)\s+(?:una\s+)?tarea\s*:?\s*(.+)/) ||
-      s.match(/tarea\s*:\s*(.+)/) ||
-      s.match(/^(?:recuérdame|recordarme)\s+(.+)/) ||
-      s.match(/^add task\s*:?\s*(.+)/) ||
-      s.match(/^remind me to\s+(.+)/);
-    const raw = m ? m[1].trim() : '';
-    const t = stripTaskTime(raw) || raw.replace(/^(de|para|que)\s+/, '');
-    if (!t) return { text: en ? 'Tell me which task to add, e.g. "add task: dentist tomorrow at 10".' : 'Dime qué tarea añadir, por ejemplo: «añadir tarea: dentista mañana a las 10».' };
-    const due = parseTaskTime(raw);
-    return {
-      text: due
-        ? `${en ? 'Added' : 'Añadida'}: «${t}» ${en ? 'for' : 'para el'} ${new Date(due).toLocaleDateString(en ? 'en-GB' : 'es-ES', { dateStyle: 'medium' })}, ${speakTime(due, lang)}. ${en ? 'I will remind you one hour before.' : 'Te avisaré una hora antes.'}`
-        : `${en ? 'Added' : 'Añadida'}: «${t}». ${en ? 'No time, no reminder.' : 'Sin hora, no hay aviso.'}`,
-      task: t,
-      due
-    };
+  const isGreeting = /^(?:hola|ola|buenas|buenos dias|buenos días|buen dia|buen día|hey|hi|hello|que tal|qué tal|como estas|cómo estás|how are you|whats up|what's up)\b/i.test(s);
+  if (isGreeting) {
+    return { text: en ? 'Hi. What can I do for you?' : 'Hola. ¿Qué necesitas?', local: true };
   }
-  if (/(añad|agreg|anot|apunt|escribir).*nota|^nota\s*:|^anota\s+que|^apunta\s+que|add note/.test(s)) {
-    const m =
-      s.match(/(?:añad\w*|agreg\w*|anot\w*|apunt\w*|escribir)\s+(?:una\s+)?nota\s*:?\s*(.+)/) ||
-      s.match(/nota\s*:\s*(.+)/) ||
-      s.match(/^(?:anota|apunta)\s+que\s+(.+)/) ||
-      s.match(/^add note\s*:?\s*(.+)/);
-    const t = m ? m[1].trim() : '';
-    if (!t) return { text: en ? 'Tell me which note to add, e.g. "add note: Buy coffee".' : 'Dime qué nota añadir, por ejemplo: «añadir nota: Comprar café».' };
-    return { text: `${en ? 'Note added' : 'Nota añadida'}: «${t}».`, note: t };
+  if (/(resum|resumen|mi día|el día|day summary|summarize)/.test(s)) {
+    return { text: summarize(tasks, notes, now, event, lang), local: true };
   }
-  if (/(tarea|pendiente|task|pending)/.test(s)) {
-    const pend = tasks.filter(t => !t.done).map(x => taskLabel(x, lang));
-    return { text: pend.length ? `${en ? 'Pending' : 'Pendientes'}: ${pend.join(', ')}.` : (en ? 'You have no pending tasks.' : 'No tienes tareas pendientes.') };
+  const isTimeQuestion = /^(?:que|qué|what|dime|tell|me|cual|cuál|which)?\s*(?:la\s+|las\s+)?(hora|reloj|time)\b/.test(s);
+  if (isTimeQuestion) {
+    return { text: en ? `It is ${clockParts(now, lang).time}.` : `Son las ${clockParts(now, lang).time} del ${clockParts(now, lang).date}.`, local: true };
   }
-  if (/(cita|evento|agenda|reunión|reunion|appointment|event)/.test(s)) {
-    const e = eventInfo(now, event, lang);
-    return { text: e.empty ? (en ? 'You have no upcoming events.' : 'No tienes próximos eventos.') : (en ? `Your next event is "${e.label}" on ${e.date} at ${e.hour} (${e.wait}).` : `Tu próximo evento es «${e.label}» el ${e.date} a las ${e.hour} (${e.wait}).`) };
-  }
-  if (/(hora|reloj|time)/.test(s)) return { text: en ? `It is ${clockParts(now, lang).time}.` : `Son las ${clockParts(now, lang).time} del ${clockParts(now, lang).date}.` };
-  if (/(nota|note)/.test(s)) return { text: (en ? 'Your notes start with: "' : 'Tus notas empiezan por: «') + (notes.split('\n').filter(Boolean)[0] || (en ? 'none' : 'ninguna')) + (en ? '".' : '».') };
-  if (/(clima|tiempo|weather)/.test(s)) {
-    if (!weather || weather.error) return { text: en ? 'I have no weather data right now.' : 'No tengo datos del clima en este momento.' };
-    return { text: en ? `In ${weather.city}: ${weather.temp}°, ${weather.desc.toLowerCase()}. Low ${weather.min}° and high ${weather.max}°.` : `En ${weather.city}: ${weather.temp}°, ${weather.desc.toLowerCase()}. Mínima ${weather.min}° y máxima ${weather.max}°.` };
-  }
-  if (/(ayuda|ayúdame|qué puedes|que puedes|puedes hacer|help)/.test(s))
-    return {
-      text: en ? 'I can: summarize your day, schedule events, add tasks and notes, control music and open apps. Try "schedule meeting tomorrow at 10" or "pause music".' : 'Puedo: resumir tu día, agendar eventos, añadir tareas y notas, controlar la música y abrir apps. Prueba «agendar reunión mañana a las 10» o «pausar música».'
-    };
-  return {
-    text: en ? 'Local mode: no model connected yet. Try "day summary", "schedule appointment tomorrow at 10", "add task: ...", "time" or "help".' : 'Modo local: aún no hay modelo conectado. Prueba «resumen del día», «agendar cita mañana a las 10», «añadir tarea: ...», «hora» o «ayuda».'
-  };
+  return { text: '', local: false };
 }

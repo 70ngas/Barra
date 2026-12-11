@@ -1,5 +1,6 @@
 import React from 'react';
 import { Settings } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
 import { LANGS, t } from '../../i18n/index.js';
 import { load, save } from '../../utils/helpers.js';
 import { localizeError } from '../../utils/errors.js';
@@ -20,7 +21,8 @@ export default function AjustesForm({
   monitors, monitorIndex, setMonitorIndex,
   lang, setLang,
   profiles, saveProfile, applyProfile, resetProfile,
-  updater
+  updater,
+  showToast
 }) {
   const L = key => t(lang, key);
   const en = lang === 'en';
@@ -148,10 +150,17 @@ export default function AjustesForm({
       <input type="text" placeholder={L('baseUrl')} aria-label={L('baseUrl')} value={aiConfig.base_url} onChange={e => setAiConfig(c => ({ ...c, base_url: e.target.value }))} />
       <div className="aihint">{L('models')}</div>
       {aiModelsError && <div className="aihint" role="alert" style={{ color: 'var(--danger)' }}><span aria-hidden="true">⚠ </span>{L('error')}: {localizeError(aiModelsError, lang)}</div>}
-      <select aria-label={L('models')} value={(aiModels || []).includes(aiConfig.model) ? aiConfig.model : ''} onChange={e => setAiConfig(c => ({ ...c, model: e.target.value }))}>
-        <option value="">— {en ? 'choose model' : 'elegir modelo'} —</option>
-        {(aiModels || []).map(m => <option key={m} value={m}>{m}</option>)}
-      </select>
+      <input
+        type="text"
+        list="ai-model-choices"
+        aria-label={L('models')}
+        placeholder={en ? 'Type or choose a model' : 'Escribe o elige un modelo'}
+        value={aiConfig.model || ''}
+        onChange={e => setAiConfig(c => ({ ...c, model: e.target.value }))}
+      />
+      <datalist id="ai-model-choices">
+        {(aiModels || []).map(m => <option key={m} value={m} />)}
+      </datalist>
       <div className="foot"><button onClick={onSaveAi}>{L('saveAi')}</button></div>
 
       <p><strong>{en ? 'Voice recognition (API or local)' : 'Reconocimiento de voz (API o local)'}</strong></p>
@@ -163,10 +172,17 @@ export default function AjustesForm({
             : 'Tu API no incluye modelos de voz: se usará voz local (Whisper o navegador) salvo que configures otro proveedor o escribas el modelo.'}
         </div>
       )}
-      <select aria-label={L('sttModels')} value={sttModels.includes(aiConfig.stt_model) ? aiConfig.stt_model : ''} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))}>
-        <option value="">— {en ? 'use local voice' : 'usar voz local'} —</option>
-        {sttModels.map(m => <option key={m} value={m}>{m}</option>)}
-      </select>
+      <input
+        type="text"
+        list="stt-model-choices"
+        aria-label={L('sttModels')}
+        placeholder={en ? 'Type or choose a voice model' : 'Escribe o elige un modelo de voz'}
+        value={aiConfig.stt_model || ''}
+        onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))}
+      />
+      <datalist id="stt-model-choices">
+        {sttModels.map(m => <option key={m} value={m} />)}
+      </datalist>
       <input type="text" placeholder={L('sttManual')} aria-label={L('sttManual')} value={aiConfig.stt_model} onChange={e => setAiConfig(c => ({ ...c, stt_model: e.target.value }))} />
       <div className="aihint">{en ? 'Voice provider (leave blank to use the same as chat)' : 'Proveedor de voz (vacío = el mismo del chat)'}</div>
       <input type="text" placeholder={en ? 'Voice provider URL' : 'URL del proveedor de voz'} aria-label={en ? 'Voice provider URL' : 'URL del proveedor de voz'} value={aiConfig.stt_base_url || ''} onChange={e => setAiConfig(c => ({ ...c, stt_base_url: e.target.value }))} />
@@ -192,7 +208,7 @@ export default function AjustesForm({
         {whisperModels.map(m => (
           <button key={m.id} aria-pressed={whisperModel === m.id && m.installed}
             className={'opt ' + (whisperModel === m.id && m.installed ? 'sel' : '')}
-            title={`${m.id} · ${(m.bytes / 1048576).toFixed(0)} MB`}
+            title={`${m.id} · ${m.size_mb} MB · ${m.description}`}
             disabled={!!downloadingModel}
             onClick={() => {
               if (m.installed) { setWhisperModel(m.id); save('whisper_model', m.id); }
@@ -201,6 +217,9 @@ export default function AjustesForm({
             {downloadingModel === m.id ? (en ? 'Downloading…' : 'Descargando…') : `${m.id}${m.installed ? ' ✓' : ' ↓'}`}
           </button>
         ))}
+      </div>
+      <div className="aihint">
+        {en ? 'The model is released after each transcription so it does not stay in memory.' : 'El modelo se libera al terminar cada transcripción para no dejarla en memoria.'}
       </div>
 
       <p><strong>{en ? "Wen's voice (edge-tts & browser)" : 'La voz de Wen (edge-tts y navegador)'}</strong></p>

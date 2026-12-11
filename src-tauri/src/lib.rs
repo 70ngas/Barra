@@ -1,15 +1,21 @@
 mod apps;
 mod autostart;
 mod calendar;
+mod embeddings;
 mod media;
 mod monitors;
+mod notes;
 mod quiet;
 mod system_stats;
+mod tasks;
 mod voice;
 mod whisper_local;
+mod wen;
 
 use serde::{Deserialize, Serialize};
+use tauri::Emitter;
 use std::path::PathBuf;
+use std::process::Command;
 use windows::Win32::Foundation::{POINT, RECT};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -203,6 +209,142 @@ pub struct AiLimits {
     pub tokens_limit: Option<i64>,
     pub reset_requests: Option<String>,
     pub reset_tokens: Option<String>,
+}
+
+#[tauri::command]
+async fn wen_input(app: tauri::AppHandle, text: String, lang: String, city: String) -> wen::wen_agent::WenResult {
+    let result = wen::wen_agent::run(&text, &lang, &city).await;
+    eprintln!("[wen_input] texto='{}' lang='{}' -> source={} texto_resp='{}'", text, lang, result.source, result.text);
+    let _ = app.emit("wen-tools", &result);
+    result
+}
+
+#[tauri::command]
+fn wen_state() -> serde_json::Value {
+    serde_json::json!({
+        "tasks": wen::load_json_array("tasks"),
+        "events": wen::load_json_array("local_events"),
+        "notes": wen::load("notes", String::new()),
+        "memory": wen::load_state()
+    })
+}
+
+// ─── Datos compartidos entre la interfaz y Wen ────────────────────────────────
+// Una sola fuente de verdad: %APPDATA%\barra\agent. La interfaz hidrata desde
+// aquí y guarda aquí; el agente lee y escribe los mismos archivos.
+
+#[tauri::command]
+fn load_agent_data() -> serde_json::Value {
+    let dir = wen::data_dir();
+    let tasks_ready = dir.join("tasks.json").exists();
+    let events_ready = dir.join("local_events.json").exists();
+    let notes_ready = dir.join("notes.json").exists();
+    serde_json::json!({
+        "initialized": tasks_ready || events_ready || notes_ready,
+        "tasks_initialized": tasks_ready,
+        "events_initialized": events_ready,
+        "notes_initialized": notes_ready,
+        "tasks": wen::load_json_array("tasks"),
+        "events": wen::load_json_array("local_events"),
+        "notes": wen::load("notes", String::new())
+    })
+}
+
+fn value_title(v: &serde_json::Value) -> String {
+    v.get("title")
+        .or_else(|| v.get("t"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_lowercase()
+}
+
+fn merge_agent_values(
+    tasks: Vec<serde_json::Value>,
+    events: Vec<serde_json::Value>,
+    notes: String,
+    backend_tasks: Vec<serde_json::Value>,
+    backend_events: Vec<serde_json::Value>,
+    backend_notes: String,
+) -> (Vec<serde_json::Value>, Vec<serde_json::Value>, String) {
+    let mut merged_tasks = tasks;
+    for task in backend_tasks {
+        let key = value_title(&task);
+        if key.is_empty() || !merged_tasks.iter().any(|t| value_title(t) == key) {
+            merged_tasks.push(task);
+        }
+    }
+
+    let mut merged_events = events;
+    for event in backend_events {
+        let key = value_title(&event);
+        let same = merged_events.iter().any(|e| {
+            value_title(e) == key
+                && e.get("start").and_then(|s| s.as_str())
+                    == event.get("start").and_then(|s| s.as_str())
+        });
+        if key.is_empty() || !same {
+            merged_events.push(event);
+        }
+    }
+
+    let merged_notes = if notes.trim().is_empty() { backend_notes } else { notes };
+    (merged_tasks, merged_events, merged_notes)
+}
+
+/// Primera ejecución de la fuente única: mezcla lo que había en localStorage
+/// con lo que ya tuviera el agente, sin borrar nada de ninguno de los dos.
+#[tauri::command]
+fn migrate_agent_data(
+    tasks: Vec<serde_json::Value>,
+    events: Vec<serde_json::Value>,
+    notes: String,
+) -> serde_json::Value {
+    let marker = wen::data_dir().join("migrated_v3");
+    if marker.exists() {
+        return load_agent_data();
+    }
+
+    let (merged_tasks, merged_events, merged_notes) = merge_agent_values(
+        tasks,
+        events,
+        notes,
+        wen::load_json_array("tasks"),
+        wen::load_json_array("local_events"),
+        wen::load("notes", String::new()),
+    );
+
+    wen::save_json("tasks", &merged_tasks);
+    wen::save_json("local_events", &merged_events);
+    wen::save("notes", &merged_notes);
+    let _ = std::fs::write(&marker, "3");
+
+    serde_json::json!({
+        "initialized": true,
+        "tasks": merged_tasks,
+        "events": merged_events,
+        "notes": merged_notes
+    })
+}
+
+#[tauri::command]
+fn save_tasks(tasks: Vec<serde_json::Value>) {
+    wen::save_json("tasks", &tasks);
+}
+
+#[tauri::command]
+fn save_events(events: Vec<serde_json::Value>) {
+    wen::save_json("local_events", &events);
+}
+
+#[tauri::command]
+fn save_notes(notes: String) {
+    wen::save("notes", &notes);
+}
+
+#[tauri::command]
+fn clear_wen_history() {
+    wen::wen_agent::clear_chat_history();
 }
 
 #[tauri::command]
@@ -461,6 +603,8 @@ fn is_barra_process(pid: u32) -> bool {
     }
 }
 
+// ─── Fin de utilidades de ventana ─────────────────────────────────────────────
+
 pub fn run() {
     #[cfg(windows)]
     if !ensure_single_instance() {
@@ -504,6 +648,9 @@ pub fn run() {
             use tauri::{Emitter, Manager};
 
             crate::voice::clean_voice_files();
+
+            // Inicializar directorio de embeddings (Fase 3)
+            crate::embeddings::init_embeddings_dir();
 
             let toggle = MenuItem::new(
                 app.handle(),
@@ -567,7 +714,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_ai_config,
             save_ai_config,
-            ask_ai,
+            wen_input,
             get_ai_limits,
             list_ai_models,
             voice::transcribe_audio,
@@ -596,8 +743,78 @@ pub fn run() {
             autostart::set_autostart,
             monitors::list_monitors,
             monitors::get_monitor_rect,
-            monitors::is_fullscreen_on_monitor
+            monitors::is_fullscreen_on_monitor,
+            tasks::create_task,
+            tasks::list_tasks,
+            tasks::complete_task,
+            tasks::update_task,
+            tasks::delete_task,
+            notes::write_note,
+            notes::read_notes,
+            notes::clear_notes,
+            wen_state,  // Command que carga estado del asistente
+            load_agent_data,
+            migrate_agent_data,
+            save_tasks,
+            save_events,
+            save_notes,
+            clear_wen_history,
+            // Embeddings y memoria semántica (Fase 3)
+            embeddings::embed_text,
+            embeddings::store_semantic_fact,
+            embeddings::search_semantic_memory,
+            embeddings::forget_semantic_fact,
+            embeddings::list_semantic_facts,
+            embeddings::clear_semantic_memory,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar la barra");
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    #[test]
+    fn merge_keeps_both_sides_without_duplicates() {
+        let local_tasks = vec![
+            serde_json::json!({ "t": "comprar pan", "done": false }),
+            serde_json::json!({ "t": "Llamar", "done": true }),
+        ];
+        let backend_tasks = vec![
+            serde_json::json!({ "t": "llamar", "done": true }),
+            serde_json::json!({ "t": "vieja", "done": true }),
+        ];
+        let (tasks, _, notes) = merge_agent_values(
+            local_tasks,
+            vec![],
+            String::new(),
+            backend_tasks,
+            vec![],
+            "nota antigua".into(),
+        );
+        assert_eq!(tasks.len(), 3);
+        assert_eq!(tasks[2]["t"], "vieja");
+        assert_eq!(notes, "nota antigua");
+    }
+
+    #[test]
+    fn local_notes_win_when_present() {
+        let (_, _, notes) = merge_agent_values(
+            vec![], vec![], "nota nueva".into(),
+            vec![], vec![], "nota antigua".into(),
+        );
+        assert_eq!(notes, "nota nueva");
+    }
+
+    #[test]
+    fn events_merge_only_when_title_and_start_match() {
+        let local = vec![serde_json::json!({ "title": "Dentista", "start": "2026-12-12T10:00:00+01:00" })];
+        let backend = vec![
+            serde_json::json!({ "title": "dentista", "start": "2026-12-12T10:00:00+01:00" }),
+            serde_json::json!({ "title": "Dentista", "start": "2026-12-13T10:00:00+01:00" }),
+        ];
+        let (_, events, _) = merge_agent_values(vec![], local, String::new(), vec![], backend, String::new());
+        assert_eq!(events.len(), 2);
+    }
 }

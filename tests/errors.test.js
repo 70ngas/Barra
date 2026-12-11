@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { localizeError } from '../src/utils/errors.js';
+import { localizeError, spokenApiError } from '../src/utils/errors.js';
 
 test('localizeError traduce los errores conocidos del backend', () => {
   assert.equal(localizeError('Falta la clave de la API', 'en'), 'API key missing');
@@ -18,4 +18,15 @@ test('localizeError respeta el español y generaliza lo desconocido en inglés',
   assert.equal(localizeError('algo raro', 'en'), 'Unexpected error. Check the settings and try again.');
   assert.equal(localizeError('', 'en'), '');
   assert.equal(localizeError(undefined, 'en'), '');
+});
+
+test('spokenApiError nunca lee el error crudo y habla en el idioma de la barra', () => {
+  const es = spokenApiError('API devolvió 404: model meta/muse-ember not found', 'es');
+  assert.match(es, /Ajustes/);
+  assert.doesNotMatch(es, /404|meta\/muse-ember|not found/i);
+  const en = spokenApiError('API returned 401: invalid api key', 'en');
+  assert.match(en, /API key in Settings/);
+  assert.doesNotMatch(en, /401|invalid api key/i);
+  assert.match(spokenApiError('request timed out', 'es'), /modelo más rápido/);
+  assert.match(spokenApiError('insufficient quota', 'en'), /balance or quota/);
 });
