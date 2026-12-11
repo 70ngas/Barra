@@ -50,5 +50,5 @@ test('cuotas y eventos con iCal quedan resumidos', () => {
     ],
   });
   assert.match(ctx, /Cuotas IA: 8\/10 peticiones/);
-  assert.match(ctx, /Próximos eventos: Dentista \(12\/12 09:30 iCal\)/);
+  assert.match(ctx, /Próximos eventos \(incluye iCal\): Dentista \(12\/12 09:30 iCal\)/);
 });

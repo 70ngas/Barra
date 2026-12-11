@@ -89,9 +89,9 @@ export function buildModuleContext({
       const src = ev.source === 'Google iCal' ? ' iCal' : '';
       return when ? `${ev.title || '?'} (${when}${src})` : `${ev.title || '?'}`;
     });
-    lines.push(en ? `Upcoming events: ${parts.join('; ')}` : `Próximos eventos: ${parts.join('; ')}`);
+    lines.push(en ? `Upcoming events (includes iCal): ${parts.join('; ')}` : `Próximos eventos (incluye iCal): ${parts.join('; ')}`);
   } else {
-    lines.push(en ? 'Upcoming events: none' : 'Próximos eventos: ninguno');
+    lines.push(en ? 'Upcoming events (includes iCal): none' : 'Próximos eventos (incluye iCal): ninguno');
   }
 
   // Clima completo ya descargado por el módulo (no solo la temperatura).
