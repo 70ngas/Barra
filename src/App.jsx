@@ -18,7 +18,7 @@ import { getLanguage, setLanguage, t } from './i18n/index.js';
 import {
   pad, fmtTime, speakTime, norm, load, save, findApp,
   clockParts, eventInfo,
-  speakText, onSpeechState, taskLabel, notifyNow,
+  speakText, onSpeechState, stopSpeech, taskLabel, notifyNow,
   scheduleNotice, clearNotice, runDueNotices,
   startMicLevel, stopMicLevel
 } from './utils/helpers.js';
@@ -46,7 +46,7 @@ import PomodoroPanel from './components/panels/PomodoroPanel.jsx';
 import GithubPanel from './components/panels/GithubPanel.jsx';
 import LimitesPanel from './components/panels/LimitesPanel.jsx';
 import AjustesForm from './components/panels/AjustesForm.jsx';
-import WenAvatar from './components/WenAvatar.jsx';
+import WenAvatar, { WEN_STATES } from './components/WenAvatar.jsx';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -114,8 +114,55 @@ export default function App() {
   const [now, setNow]         = useState(new Date());
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  // Estado visual de la burbuja: una sola fuente para el dibujo y para lectores de pantalla.
+  const [wenState, setWenState] = useState('reposo');
+  // La burbuja no se monta ni desmonta al cambiar de estado: solo cambia su cara,
+  // para que no parpadee cuando pasa de hablar a escuchar o viceversa.
+  const [bubbleVisible, setBubbleVisible] = useState(false);
+  // Frase corta que Wen dice dentro de su burbuja cuando algo falla (paso 5 del doc).
+  const [wenFrase, setWenFrase] = useState('');
+  const voiceCaptureRef = useRef(null);
   const [voiceCapture, setVoiceCapture] = useState(null);
   const voiceInterruptToken = useRef(0);
+  // Ciclo de la burbuja con tiempos mínimos: «pensando» no se va antes de 600 ms
+  // y cada estado sabe cuánto lleva activo, para evitar parpadeos.
+  const wenStateRef = useRef('reposo');
+  const wenDesdeRef = useRef(Date.now());
+  const wenTimerRef = useRef(0);
+  const setWenMin = next => {
+    const actual = wenStateRef.current;
+    if (actual === next) return;
+    const MIN = { escuchando: 0, pensando: 600, hablando: 0, error: 0, reposo: 0 };
+    const espera = Math.max(0, (MIN[actual] || 0) - (Date.now() - wenDesdeRef.current));
+    clearTimeout(wenTimerRef.current);
+    const aplicar = () => {
+      clearTimeout(wenTimerRef.current);
+      wenDesdeRef.current = Date.now();
+      wenStateRef.current = next;
+      setWenState(next);
+    };
+    if (espera === 0) aplicar();
+    else wenTimerRef.current = setTimeout(aplicar, espera);
+  };
+  useEffect(() => {
+    wenStateRef.current = wenState;
+    wenDesdeRef.current = Date.now();
+  }, [wenState]);
+
+  // Barge-in: corta el ciclo de voz al instante. Esc vuelve a reposo; el botón
+  // del micrófono interrumpe y pasa directo a escuchar (ver toggleVoice).
+  const cancelarCicloVoz = () => {
+    ++voiceInterruptToken.current; // los resultados viejos ya no aplican
+    const capture = voiceCaptureRef.current;
+    voiceCaptureRef.current = null;
+    setVoiceCapture(null);
+    if (capture?.stop) { try { capture.stop(); } catch {} }
+    stopMicLevel();
+    stopSpeech(); // si estaba hablando, se calla aquí mismo
+    setListening(false);
+    setWenFrase('');
+    setWenMin('reposo');
+  };
 
   // ── Data ──
   const [chat, setChat]   = useState(() => {
@@ -258,12 +305,25 @@ export default function App() {
     const off = onSpeechState(on => {
       clear();
       if (on) {
+        const actual = wenStateRef.current;
+        if (actual === 'escuchando') {
+          // Respuesta vieja que llega tarde tras un barge-in: no interrumpe
+          // la escucha nueva ni enciende el modo hablando.
+          stopSpeech();
+          return;
+        }
         speakingSinceRef.current = Date.now();
         setSpeaking(true);
+        // Si la voz llega dentro del ciclo de la burbuja, Wen pasa a hablar.
+        if (actual === 'pensando') setWenMin('hablando');
         return;
       }
       const restante = Math.max(0, 4000 - (Date.now() - speakingSinceRef.current));
-      speakingTimerRef.current = setTimeout(() => setSpeaking(false), restante);
+      speakingTimerRef.current = setTimeout(() => {
+        setSpeaking(false);
+        // La burbuja se cierra cuando Wen termina de hablar su respuesta.
+        if (wenStateRef.current === 'hablando') setWenMin('reposo');
+      }, restante);
     });
     return () => { off(); clear(); };
   }, []);
@@ -483,7 +543,10 @@ export default function App() {
     try {
       const { width, x, y: monitorY, bottom } = await getWindowDims();
       if (gen !== layoutGenRef.current) return;
-      const height = panel ? 576 : (picker || settings) ? 620 : hoverTip ? 150 : speaking ? 190 : 96;
+      // La burbuja de Wen vive fuera del dock: la ventana debe crecer mientras exista,
+      // si no, el sistema la recorta y solo se ve una franja del avatar.
+      const burbuja = speaking || bubbleVisible || wenState !== 'reposo';
+      const height = panel ? 576 : (picker || settings) ? 620 : hoverTip ? 150 : burbuja ? 190 : 96;
       const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
       const last = lastLayoutRef.current;
       if (last && last.width === width && last.height === height && last.x === x && last.y === y) return;
@@ -493,7 +556,7 @@ export default function App() {
     } catch (e) {
       if (panel || picker || settings) showToast(tr('No se pudo abrir: ', 'Could not open: ') + localizeError(e?.message || e, lang));
     }
-  }, [panel, picker, settings, hoverTip, speaking, edge, monitorIndex, lang]);
+  }, [panel, picker, settings, hoverTip, speaking, bubbleVisible, wenState, edge, monitorIndex, lang]);
 
   useEffect(() => { layoutWindow(); }, [layoutWindow, widgets]);
 
@@ -548,8 +611,9 @@ export default function App() {
     try {
       if (!winRef.current) return;
       const { width, x, y: monitorY, bottom } = await getWindowDims();
-      const y = edge === 'bottom' ? Math.round(bottom - 96) : monitorY;
-      await winRef.current.setSize(new LogicalSize(width, 96));
+      const alto = wenStateRef.current !== 'reposo' ? 190 : 96; // la burbuja necesita la ventana alta
+      const y = edge === 'bottom' ? Math.round(bottom - alto) : monitorY;
+      await winRef.current.setSize(new LogicalSize(width, alto));
       await winRef.current.setPosition(new LogicalPosition(x, y));
       hiddenRef.current = false;
     } catch {}
@@ -560,7 +624,7 @@ export default function App() {
     const dock = document.querySelector('.dock');
     if (!dock) return;
     const onLeave = () => {
-      if (panel || picker || settings || speaking) return;
+      if (panel || picker || settings || speaking || wenStateRef.current !== 'reposo') return;
       clearTimeout(hideTimerRef.current);
       hideTimerRef.current = setTimeout(async () => {
         try {
@@ -688,6 +752,11 @@ export default function App() {
         if (settings) setSettings(false);
         else if (picker) setPicker(false);
         else if (panel) setPanel(null);
+        else if (wenStateRef.current !== 'reposo') {
+          // Barge-in con Esc: Wen se calla al instante y la burbuja se cierra.
+          e.preventDefault();
+          cancelarCicloVoz();
+        }
         return;
       }
       const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
@@ -1044,14 +1113,22 @@ export default function App() {
   };
 
   const toggleVoice = async () => {
-    // Manual control: Alt+M starts recording, Alt+M stops and transcribes. No VAD auto-stop.
+    // Control manual: Alt+M empieza a grabar, Alt+M para y transcribe. Sin auto-stop por VAD.
     if (listening) {
-      if (voiceCapture?.stop) {
-        const audio = voiceCapture.stop();
+      const miToken = ++voiceInterruptToken.current;
+      const capture = voiceCaptureRef.current;
+      voiceCaptureRef.current = null;
+      setVoiceCapture(null);
+      if (!capture?.stop) {
         setListening(false);
-        setVoiceCapture(null);
-        showToast(tr('Transcribiendo…', 'Transcribing…'));
-        try {
+        setWenMin('reposo');
+        return;
+      }
+      const audio = capture.stop();
+      stopMicLevel();
+      setListening(false);
+      setWenMin('pensando');
+      try {
           const sttLang = aiConfig.language || (lang === 'en' ? 'en' : 'es');
           const installedWhisper = whisperModels.find(m => m.id === whisperModel && m.installed)
             || whisperModels.find(m => m.installed)
@@ -1073,16 +1150,30 @@ export default function App() {
               lang: sttLang
             });
           }
+          // Si la interrumpieron mientras transcribía, este resultado ya no vale.
+          if (miToken !== voiceInterruptToken.current) return;
           if (result?.trim()) handleTranscript(result);
-          else showToast(tr('No te he oído bien', 'I could not hear clearly'));
-        } catch (e) {
-          showToast(tr('Error transcribiendo: ', 'Transcription error: ') + (e.message || e));
-        }
-      } else {
-        setListening(false);
-        setVoiceCapture(null);
+          else {
+            // La frase la dice Wen en su burbuja, no un toast del sistema.
+            setWenFrase(tr('No te oí bien, ¿otra vez?', "I didn't catch that, once more?"));
+            setWenMin('error');
+          }
+      } catch (e) {
+        if (miToken !== voiceInterruptToken.current) return;
+        setWenFrase(tr('No te oí bien, ¿otra vez?', "I didn't catch that, once more?"));
+        setWenMin('error');
+        showToast(tr('Error transcribiendo: ', 'Transcription error: ') + (e.message || e));
       }
       return;
+    }
+
+    // Barge-in con el micrófono: si Wen estaba hablando o pensando, se calla
+    // al instante y pasa directa a escuchar.
+    const estadoAntes = wenStateRef.current;
+    if (estadoAntes === 'hablando' || estadoAntes === 'pensando') {
+      ++voiceInterruptToken.current;
+      stopSpeech();
+      setWenFrase('');
     }
 
     // Local-first: priorizar Whisper local si hay modelo instalado y seleccionado
@@ -1108,18 +1199,46 @@ export default function App() {
     }
 
     setListening(true);
+    setWenFrase(''); // ciclo nuevo: se olvida la frase del error anterior
+    setWenMin('escuchando');
     showToast(tr('Escuchando… (clic para terminar)', 'Listening… (click to stop)'));
 
     try {
       const capture = await startPcmCapture();
+      startMicLevel(capture.stream); // alimenta el aura de Wen con el nivel real del micro
+      voiceCaptureRef.current = capture;
       setVoiceCapture(capture);
     } catch (e) {
+      stopMicLevel();
       setListening(false);
+      setWenFrase(tr('No logro usar el micrófono', "I can't get the microphone to work"));
+      setWenMin('error');
       showToast(tr('No se pudo abrir el micrófono: ', 'Could not open microphone: ') + (e.message || e));
     }
   };
 
   useEffect(() => { voiceRef.current = toggleVoice; });
+
+  // La burbuja queda pegada hasta que el ciclo de voz termina de verdad,
+  // y no se cierra antes de ~800 ms desde que dejó de haber actividad.
+  useEffect(() => {
+    if (wenState !== 'reposo') { setBubbleVisible(true); return; }
+    if (!bubbleVisible) return;
+    const timer = setTimeout(() => setBubbleVisible(false), 800);
+    return () => clearTimeout(timer);
+  }, [wenState, bubbleVisible]);
+
+  // Cierres de seguridad: el error se despide solo y «pensando» no se queda colgado.
+  useEffect(() => {
+    if (wenState === 'error') {
+      const t = setTimeout(() => setWenMin('reposo'), 3500);
+      return () => clearTimeout(t);
+    }
+    if (wenState === 'pensando') {
+      const t = setTimeout(() => setWenMin('reposo'), 20000);
+      return () => clearTimeout(t);
+    }
+  }, [wenState]);
 
   // ── Render panel ──
   const renderPanel = () => {
@@ -1222,10 +1341,15 @@ export default function App() {
         )}
 
         <div className="dock-anchor">
-          {speaking && (
-            <div className="speaking-bubble" aria-hidden="true">
-              <WenAvatar size={72} talking />
-              <span className="voice-bars"><i /><i /><i /><i /></span>
+          {(bubbleVisible || wenState !== 'reposo') && (
+            <div className={'speaking-bubble' + (wenState === 'error' ? ' has-error' : '')}
+              role="status" aria-live="polite">
+              <WenAvatar size={72} estado={wenState} lang={lang} />
+              {wenState === 'error' && wenFrase ? (
+                <span className="bubble-frase">{wenFrase}</span>
+              ) : (
+                <span className="voice-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+              )}
             </div>
           )}
           <div className="dock" onMouseDown={startDrag} role="toolbar" aria-label={tr('Módulos de la barra', 'Bar modules')}>

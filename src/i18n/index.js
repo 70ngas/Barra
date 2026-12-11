@@ -17,6 +17,7 @@ export const STRINGS = {
     error: 'Error',
     // Barra
     listen: 'Escuchando… clic para terminar',
+    wenThinking: 'Wen pensando',
     micDenied: 'No se pudo acceder al micrófono',
     dockModules: 'Personaliza qué módulos ver en la barra',
     settingsTitle: 'Ajustes de la barra',
@@ -98,6 +99,7 @@ export const STRINGS = {
     loading: 'Loading…',
     error: 'Error',
     listen: 'Listening… click to stop',
+    wenThinking: 'Wen thinking',
     micDenied: 'Could not access the microphone',
     dockModules: 'Choose which modules to show on the bar',
     settingsTitle: 'Bar settings',
