@@ -131,34 +131,29 @@ test('getUpcomingEvents descarta duplicados y ordena', () => {
   assert.equal(list[0].title, 'Caminata');
 });
 
-test('respond entiende «apunta una tarea»', () => {
+test('respond resuelve saludos, hora y resumen; lo demás pasa al agente', () => {
+  assert.equal(respond('hola Wen', [], '', NOW, null, null, 'es').local, true);
+  assert.equal(respond('hi', [], '', NOW, null, null, 'en').local, true);
+  assert.equal(respond('¿qué hora es?', [], '', NOW, null, null, 'es').local, true);
+  assert.equal(respond('resumen del día', [], '', NOW, null, null, 'es').local, true);
+  assert.equal(respond('explícame la teoría de la relatividad', [], '', NOW, null, null, 'es').local, false);
+});
+
+test('respond no hace tareas ni notas: se lo pasa al agente', () => {
   const r = respond('apunta una tarea: comprar pan', [], '', NOW, null, null, 'es');
-  assert.equal(r.task, 'comprar pan');
+  assert.equal(r.local, false);
+  assert.equal(r.task, undefined);
+  assert.equal(r.note, undefined);
+  const rEn = respond('add task: dentist tomorrow at 10', [], '', NOW, null, null, 'en');
+  assert.equal(rEn.local, false);
+  assert.equal(rEn.task, undefined);
 });
 
-test('respond añade tarea en español', () => {
-  const r = respond('añadir tarea: dentista mañana a las 10', [], '', NOW, null, null, 'es');
-  assert.equal(r.task, 'dentista');
-  assert.ok(r.due);
-  assert.match(r.text, /, 10\./);
-  assert.match(r.text, /una hora antes/);
-});
-
-test('respond añade tarea en inglés', () => {
-  const r = respond('add task: dentist tomorrow at 10', [], '', NOW, null, null, 'en');
-  assert.equal(r.task, 'dentist');
-  assert.ok(r.due);
-});
-
-test('respond añade nota', () => {
-  const r = respond('anota que compré café', [], '', NOW, null, null, 'es');
-  assert.equal(r.note, 'compré café');
-});
-
-test('respond lista tareas pendientes con fecha', () => {
+test('respond no lista tareas pendientes: el agente lo hace', () => {
   const tasks = [{ t: 'Pagar', done: false, due: '2026-12-02T10:00:00Z' }];
   const r = respond('¿qué tengo pendiente?', tasks, '', NOW, null, null, 'es');
-  assert.match(r.text, /Pagar/);
+  assert.equal(r.local, false);
+  assert.doesNotMatch(r.text, /Pagar/);
 });
 
 test('weatherCityFrom extrae la ciudad de la pregunta', () => {
@@ -190,7 +185,8 @@ test('getUpcomingEvents ordena por hora de inicio', () => {
   assert.deepEqual(list.map(e => e.title), ['Mañana', 'Tarde']);
 });
 
-test('respond añade nota en inglés', () => {
+test('respond no añade notas en inglés: se lo pasa al agente', () => {
   const r = respond('add note: buy coffee', [], '', NOW, null, null, 'en');
-  assert.equal(r.note, 'buy coffee');
+  assert.equal(r.local, false);
+  assert.equal(r.note, undefined);
 });

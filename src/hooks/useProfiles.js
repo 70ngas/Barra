@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { load, save } from '../utils/helpers';
 import { DEFAULT_WIDGETS } from '../modules.js';
+import { sanitizeProfile } from '../utils/profileSanitize.js';
 
 const KEY = 'dock_profiles';
 
@@ -12,9 +13,12 @@ const LABELS = {
   actual: { es: 'Actual', en: 'Current' }
 };
 
+// Si un perfil antiguo tuviera datos personales, se descartan al leerlo.
 const storedProfiles = () => {
   const stored = load(KEY, []);
-  return Array.isArray(stored) ? stored : [];
+  return Array.isArray(stored)
+    ? stored.map(sanitizeProfile).filter(Boolean)
+    : [];
 };
 
 export function useProfiles(widgets, setWidgets, lang = 'es') {
@@ -24,7 +28,8 @@ export function useProfiles(widgets, setWidgets, lang = 'es') {
   });
 
   const saveProfile = useCallback((id, label) => {
-    const next = [...storedProfiles().filter(p => p.id !== id), { id, label, widgets: [...widgets] }];
+    const safe = sanitizeProfile({ id, label, widgets });
+    const next = [...storedProfiles().filter(p => p.id !== id), safe];
     save(KEY, next);
     return next;
   }, [widgets]);

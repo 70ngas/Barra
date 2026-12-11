@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { load, save, scheduleNotice, clearNotice, getUpcomingEvents, norm } from '../utils/helpers';
 
@@ -7,6 +7,22 @@ export function useCalendar(now, lang = 'es') {
   const [calConfig, setCalConfig] = useState({ ics_url: '' });
   const [realEvent, setRealEvent] = useState(null);
   const [localEvents, setLocalEvents] = useState(() => load('local_events', []));
+
+  const suppressSaveRef = useRef(false);
+  const backendReadyRef = useRef(false);
+
+  // La app mezcla los datos al arrancar y avisa aquí con la lista definitiva.
+  // Desde ese momento el backend manda y se guarda allí en cada cambio.
+  useEffect(() => {
+    const replace = e => {
+      const list = Array.isArray(e?.detail) ? e.detail : [];
+      suppressSaveRef.current = true;
+      backendReadyRef.current = true;
+      setLocalEvents(list);
+    };
+    window.addEventListener('barra-events-replace', replace);
+    return () => window.removeEventListener('barra-events-replace', replace);
+  }, []);
 
   useEffect(() => {
     invoke('load_calendar_config')
@@ -22,7 +38,11 @@ export function useCalendar(now, lang = 'es') {
   }, [calConfig.ics_url]);
 
   useEffect(() => {
+    if (suppressSaveRef.current) { suppressSaveRef.current = false; return; }
     save('local_events', localEvents);
+    if (backendReadyRef.current) {
+      invoke('save_events', { events: localEvents }).catch(() => {});
+    }
     localEvents.forEach(ev => {
       if (!ev.start) return;
       scheduleNotice('le:' + ev.id, ev.start, en ? 'Event in 1 hour' : 'Evento en 1 hora', ev.title);
@@ -56,6 +76,27 @@ export function useCalendar(now, lang = 'es') {
     setLocalEvents(prev => prev.filter(ev => ev.id !== id));
   };
 
+  // Corrige el título o la hora de un evento local ya agendado.
+  const updateLocalEvent = (id, changes) => {
+    if (!id) return false;
+    let updated = false;
+    setLocalEvents(prev => prev.map(ev => {
+      if (ev.id !== id) return ev;
+      const next = {
+        ...ev,
+        ...(typeof changes.title === 'string' && changes.title.trim() ? { title: changes.title.trim() } : {}),
+        ...(changes.start ? { start: changes.start } : {})
+      };
+      if (next.title !== ev.title || next.start !== ev.start) updated = true;
+      if (next.start !== ev.start) clearNotice('le:' + ev.id);
+      if (next.start) {
+        scheduleNotice('le:' + ev.id, next.start, en ? 'Event in 1 hour' : 'Evento en 1 hora', next.title);
+      }
+      return next;
+    }));
+    return updated;
+  };
+
   const upcomingEvents = getUpcomingEvents(now, realEvent, localEvents);
   const nextEvent = upcomingEvents[0] || null;
 
@@ -65,6 +106,7 @@ export function useCalendar(now, lang = 'es') {
     upcomingEvents,
     nextEvent,
     addLocalEvent,
-    deleteLocalEvent
+    deleteLocalEvent,
+    updateLocalEvent
   };
 }

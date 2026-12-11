@@ -1,0 +1,2169 @@
+//! Cerebro de Wen: agente conversacional con tool calling nativo y memoria
+//!
+//! Características:
+//! - Conversación con historial completo (no se olvida de nada)
+//! - Tool calling robusto con esquemas estrictos OpenAI-compatible
+//! - Loop de herramientas ilimitado hasta respuesta final
+//! - Memoria persistente con nombre de usuario e inteligencia factual
+
+use super::{load, save, load_json_array, save_json, load_state, save_state, WenAction, WenState, ToolFunction, data_dir};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+// Helper para eliminar campos no soportados por OpenAI-compatible APIs
+// Nemotron y otros modelos devuelven reasoning_content que causa error 400
+/// Detecta proveedores de IA locales que no requieren clave API (Ollama, LM Studio, etc.)
+fn is_local_ai_url(url: &str) -> bool {
+    let url = url.to_lowercase();
+    url.contains("localhost")
+        || url.contains("127.0.0.1")
+        || url.contains("0.0.0.0")
+        || url.contains("::1")
+        || url.contains("local.ai")
+}
+
+fn clean_assistant_message(msg: serde_json::Value) -> serde_json::Value {
+    let mut m = msg;
+    m["reasoning"] = serde_json::Value::Null;
+    m["reasoning_content"] = serde_json::Value::Null;
+    m
+}
+
+// ────────────────────────────────────────────────────────────────────────────────
+// HERRAMIENTAS CON ESPHEMÁS ESTRICTOS
+// ────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WenResult {
+    pub text: String,
+    pub tools: Vec<String>,
+    pub actions: Vec<WenAction>,
+    pub source: String, // "api" | "error" | "local"
+}
+
+// ────────────────────────────────────────────────────────────────────────────────
+// HISTORIAL DE CONVERSACIÓN
+// ────────────────────────────────────────────────────────────────────────────────
+
+const CHAT_HISTORY_FILE: &str = "wen_chat_history";
+const MAX_HISTORY_TURNS: usize = 6; // Mensajes de historial que se envían al modelo
+const MAX_SAVED_CHARS: usize = 2000; // Tope por mensaje guardado (evita listas enormes)
+const HISTORY_CHAR_BUDGET: usize = 6000; // ≈1.500 tokens de historial como máximo
+/// El contexto volátil (hora, tareas, eventos) va en el último mensaje y se
+/// guarda con él: así el principio del prompt no cambia nunca y el proveedor
+/// reutiliza su caché de un turno a otro. Cada bloque lleva su hora, y el
+/// mensaje más reciente manda.
+const CONTEXT_MARKER: &str = "\n\n[contexto: ";
+
+fn with_context(text: &str, context: &str) -> String {
+    if context.trim().is_empty() {
+        text.to_string()
+    } else {
+        format!("{}{}{}]", text, CONTEXT_MARKER, context.trim())
+    }
+}
+
+fn load_chat_history() -> Vec<serde_json::Value> {
+    let stored: Vec<serde_json::Value> = std::fs::read_to_string(super::data_dir().join(format!("{}.json", CHAT_HISTORY_FILE)))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    // El prompt de sistema se añade en cada turno; nunca se guarda ni se repite.
+    let mut history: Vec<serde_json::Value> = stored
+        .into_iter()
+        .filter(|m| m.get("role").and_then(|r| r.as_str()) != Some("system"))
+        .collect();
+    trim_history(&mut history);
+    history
+}
+
+/// Deja los últimos turnos completos, empezando por un mensaje de usuario.
+/// Así no se corta una llamada de herramienta de su resultado (error 400).
+fn trim_history(history: &mut Vec<serde_json::Value>) {
+    let mut trimmed: Vec<serde_json::Value> = history.iter().rev().take(MAX_HISTORY_TURNS).rev().cloned().collect();
+    if let Some(first_user) = trimmed
+        .iter()
+        .position(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+    {
+        trimmed.drain(0..first_user);
+    } else {
+        trimmed.clear();
+    }
+    *history = trimmed;
+    trim_to_char_budget(history);
+}
+
+/// Presupuesto de tamaño: si el historial es enorme (mensajes largos o muchas
+/// herramientas), el modelo lo recorta por arriba y pierde la petición actual.
+fn trim_to_char_budget(history: &mut Vec<serde_json::Value>) {
+    let total = |h: &Vec<serde_json::Value>| -> usize {
+        h.iter()
+            .filter_map(|m| m.get("content").and_then(|c| c.as_str()))
+            .map(|s| s.chars().count())
+            .sum()
+    };
+    while total(history) > HISTORY_CHAR_BUDGET {
+        let next_user = history
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, m)| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+            .map(|(i, _)| i);
+        match next_user {
+            Some(i) => {
+                history.drain(0..i);
+            }
+            None => {
+                history.clear();
+                break;
+            }
+        }
+    }
+}
+
+fn save_chat_history(history: &[serde_json::Value]) {
+    // Solo se guarda el texto de la conversación: los mensajes "tool" y las
+    // llamadas de herramienta meten listas enteras (tareas, eventos) en cada
+    // petición siguiente y en CPU eso cuesta segundos por turno.
+    let mut clean: Vec<serde_json::Value> = history
+        .iter()
+        .filter(|m| {
+            let role = m.get("role").and_then(|r| r.as_str()).unwrap_or("");
+            role == "user" || role == "assistant"
+        })
+        .filter_map(|m| {
+            let text = m.get("content").and_then(|c| c.as_str())?.trim();
+            if text.is_empty() {
+                return None;
+            }
+            let role = m.get("role").and_then(|r| r.as_str()).unwrap_or("assistant");
+            let text: String = text.chars().take(MAX_SAVED_CHARS).collect();
+            Some(serde_json::json!({ "role": role, "content": text }))
+        })
+        .collect();
+    trim_history(&mut clean);
+    if let Ok(json) = serde_json::to_string_pretty(&clean) {
+        let _ = std::fs::write(
+            super::data_dir().join(format!("{}.json", CHAT_HISTORY_FILE)),
+            json,
+        );
+    }
+}
+
+pub fn clear_chat_history() {
+    let _ = std::fs::remove_file(super::data_dir().join(format!("{}.json", CHAT_HISTORY_FILE)));
+}
+
+fn add_user_message(history: &mut Vec<serde_json::Value>, text: &str) {
+    history.push(serde_json::json!({ "role": "user", "content": text }));
+}
+
+fn add_assistant_message(history: &mut Vec<serde_json::Value>, text: &str, tool_calls: Option<&Vec<ToolCallInfo>>) {
+    let mut msg = serde_json::json!({ "role": "assistant", "content": text });
+    if let Some(calls) = tool_calls {
+        msg["tool_calls"] = serde_json::json!(calls);
+        msg["content"] = serde_json::Value::Null; // Cuando hay tool_calls, el contenido suele ser null
+    }
+    history.push(msg);
+}
+
+fn add_tool_result(history: &mut Vec<serde_json::Value>, call_id: &str, tool_name: &str, result: &str) {
+    history.push(serde_json::json!({
+        "role": "tool",
+        "tool_call_id": call_id,
+        "name": tool_name,
+        "content": result
+    }));
+}
+
+// ────────────────────────────────────────────────────────────────────────────────
+// HERRAMIENTAS CON ESPHEMÁS ESTRICTOS
+// ────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolCallInfo {
+    pub id: String,
+    pub function: ToolFunction,
+}
+
+fn build_tool_schemas() -> Vec<serde_json::Value> {
+    vec![
+        // task_add
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "task_add",
+                "description": "Crea una nueva tarea. Si no se especifica 'due', será una tarea sin fecha límite.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["title"],
+                    "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": "Título de la tarea (máximo 200 caracteres)"
+                        },
+                        "due": {
+                            "type": "string",
+                            "description": "Fecha límite en formato ISO: 'YYYY-MM-DDTHH:MM:SS'",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+                        },
+                        "label": {
+                            "type": "string",
+                            "description": "Etiqueta opcional para la tarea"
+                        }
+                    }
+                }
+            }
+        }),
+        // task_list
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "task_list",
+                "description": "Lista las tareas pendientes y completadas. Usa all=true para ver todo.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "all": {
+                            "type": "boolean",
+                            "description": "Si true, muestra todas las tareas incluidas las completadas"
+                        }
+                    }
+                }
+            }
+        }),
+        // task_done
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "task_done",
+                "description": "Marca una tarea como completada. Usa 'index' o 'title' para identificarla.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "index": {
+                            "type": "integer",
+                            "description": "Índice de la tarea (0-based)"
+                        },
+                        "title": {
+                            "type": "string",
+                            "description": "Título exacto o parte del título de la tarea"
+                        }
+                    }
+                }
+            }
+        }),
+        // task_update
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "task_update",
+                "description": "Modifica una tarea existente: cambia título o fecha límite.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "index": { "type": "integer" },
+                        "title": { "type": "string" },
+                        "new_title": { "type": "string" },
+                        "due": {
+                            "type": ["string", "null"],
+                            "description": "Nueva fecha límite ISO o null para quitarla"
+                        }
+                    }
+                }
+            }
+        }),
+        // task_delete
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "task_delete",
+                "description": "Borra una tarea concreta. Si no das index ni title, borra todas las tareas marcadas como hechas.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "index": { "type": "integer" },
+                        "title": { "type": "string" },
+                        "completed_only": {
+                            "type": "boolean",
+                            "description": "Si true, solo borra tareas ya completadas"
+                        }
+                    }
+                }
+            }
+        }),
+        // task_clear_done
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "task_clear_done",
+                "description": "Borra de una vez todas las tareas completadas.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {}
+                }
+            }
+        }),
+        // event_add
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "event_add",
+                "description": "Crea un evento en el calendario local de Barra.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["title", "start"],
+                    "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": "Título del evento (máximo 200 caracteres)"
+                        },
+                        "start": {
+                            "type": "string",
+                            "description": "Fecha y hora de inicio en formato ISO: 'YYYY-MM-DDTHH:MM:SS'",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+                        },
+                        "end": {
+                            "type": "string",
+                            "description": "Fecha y hora de fin en formato ISO",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+                        },
+                        "all_day": {
+                            "type": "boolean",
+                            "description": "Si true, el evento ocupa todo el día"
+                        }
+                    }
+                }
+            }
+        }),
+        // event_list
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "event_list",
+                "description": "Lista los próximos eventos del calendario local.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "all": {
+                            "type": "boolean",
+                            "description": "Si true, muestra todos los eventos (pasados y futuros)"
+                        }
+                    }
+                }
+            }
+        }),
+        // event_delete
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "event_delete",
+                "description": "Borra un evento del calendario local por su título.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": "Título del evento o parte de él"
+                        }
+                    }
+                }
+            }
+        }),
+        // event_update
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "event_update",
+                "description": "Cambia el título o la hora de un evento local existente.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": "Título actual del evento o parte de él"
+                        },
+                        "new_title": { "type": "string", "description": "Nuevo título" },
+                        "start": {
+                            "type": "string",
+                            "description": "Nueva fecha y hora de inicio, ISO"
+                        },
+                        "end": {
+                            "type": "string",
+                            "description": "Nueva fecha y hora de fin, ISO"
+                        }
+                    }
+                }
+            }
+        }),
+        // note_write / note_read
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "note_write",
+                "description": "Guarda una nota de texto en tu equipo.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["text"],
+                    "properties": {
+                        "text": {
+                            "type": "string",
+                            "description": "Contenido de la nota"
+                        }
+                    }
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "note_read",
+                "description": "Lee las notas guardadas.",
+                "parameters": {
+                    "type": "object"
+                }
+            }
+        }),
+        // app_open
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "app_open",
+                "description": "Abre una aplicación del Menú Inicio de Windows.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "Nombre de la aplicación a abrir"
+                        }
+                    }
+                }
+            }
+        }),
+        // media_control
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "media_control",
+                "description": "Controla la música reproducida (Spotify, Edge, VLC, etc.).",
+                "parameters": {
+                    "type": "object",
+                    "required": ["action"],
+                    "properties": {
+                        "action": {
+                            "type": "string",
+                            "enum": ["play", "pause", "next", "prev", "play_pause"],
+                            "description": "Acción a realizar"
+                        }
+                    }
+                }
+            }
+        }),
+        // weather_now
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "weather_now",
+                "description": "Obtiene el clima actual de una ciudad usando Open-Meteo.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["city"],
+                    "properties": {
+                        "city": {
+                            "type": "string",
+                            "description": "Nombre de la ciudad"
+                        }
+                    }
+                }
+            }
+        }),
+        // system_stats
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "system_stats",
+                "description": "Muestra CPU, RAM y GPU actuales.",
+                "parameters": {
+                    "type": "object"
+                }
+            }
+        }),
+        // memory
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "memory",
+                "description": "Guarda o olvida información en tu memoria personal.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["action", "text"],
+                    "properties": {
+                        "action": {
+                            "type": "string",
+                            "enum": ["remember", "forget"],
+                            "description": "Acción: 'remember' para guardar, 'forget' para borrar"
+                        },
+                        "text": {
+                            "type": "string",
+                            "description": "Texto a recordar u olvidar"
+                        }
+                    }
+                }
+            }
+        }),
+        // semantic_search
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "semantic_search",
+                "description": "Busca información relevante en tu memoria semántica usando búsqueda por similitud.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["query", "category"],
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "Búsqueda semántica: pregunta sobre lo que buscas"
+                        },
+                        "category": {
+                            "type": "string",
+                            "description": "Categoría a filtrar (preference, name, task, event, etc.)"
+                        }
+                    }
+                }
+            }
+        }),
+        // semantic_forget
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "semantic_forget",
+                "description": "Olvida información de la memoria semántica.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["pattern"],
+                    "properties": {
+                        "pattern": {
+                            "type": "string",
+                            "description": "Patrón a buscar y eliminar (puede ser parte del texto)"
+                        }
+                    }
+                }
+            }
+        }),
+        // semantic_recall
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "semantic_recall",
+                "description": "Recuerda información relevante de tu memoria semántica basada en una consulta.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["query"],
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "Consulta semántica para recuperar información"
+                        }
+                    }
+                }
+            }
+        }),
+    ]
+}
+
+// ────────────────────────────────────────────────────────────────────────────────
+// PROMPT DE SISTEMA CON MEMORIA
+// ────────────────────────────────────────────────────────────────────────────────
+
+/// Envía al modelo solo las herramientas del tema del mensaje. Con las 16
+/// siempre son ~1.600 tokens por llamada; en CPU eso son segundos. Si el
+/// mensaje no encaja en ningún tema, se envían todas para no dejar al modelo
+/// sin la herramienta que necesita.
+fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    const GROUPS: &[(&[&str], &[&str])] = &[
+        (
+            &[
+                "tarea", "tareas", "pendiente", "hech", "complet", "finalizad",
+                "realizad", "marcar", "task", "to-do", "todo list", "done", "clear",
+            ],
+            &[
+                "task_add", "task_list", "task_done", "task_update", "task_delete",
+                "task_clear_done",
+            ],
+        ),
+        (
+            &[
+                "evento", "eventos", "cita", "citas", "reuni", "agenda", "calendario",
+                "event", "meeting", "appointment", "calendar",
+            ],
+            &["event_add", "event_list", "event_delete", "event_update"],
+        ),
+        (
+            &["nota", "notas", "anota", "apunta", "note"],
+            &["note_write", "note_read"],
+        ),
+        (
+            &[
+                "abre", "abrir", "lanza", "ejecuta", "música", "musica", "canción",
+                "cancion", "reproduce", "pausa", "volumen", "open", "launch", "music",
+                "song", "pause",
+            ],
+            &["app_open", "media_control"],
+        ),
+        (
+            &[
+                "tiempo", "clima", "lluvia", "temperatura", "grados", "weather", "rain",
+                "forecast",
+            ],
+            &["weather_now"],
+        ),
+        (
+            &["cpu", "ram", "batería", "bateria", "recursos", "sistema", "battery"],
+            &["system_stats"],
+        ),
+        (
+            &["recuerda", "olvida", "memoria", "remember", "forget", "memory"],
+            &["memory", "semantic_search", "semantic_forget", "semantic_recall"],
+        ),
+    ];
+
+    let lower = text.to_lowercase();
+    let mut wanted: Vec<&str> = Vec::new();
+    for (keys, names) in GROUPS {
+        if keys.iter().any(|k| lower.contains(k)) {
+            for name in *names {
+                if !wanted.contains(name) {
+                    wanted.push(name);
+                }
+            }
+        }
+    }
+
+    if wanted.is_empty() {
+        return all.to_vec();
+    }
+
+    let selected: Vec<serde_json::Value> = all
+        .iter()
+        .filter(|t| {
+            t["function"]["name"]
+                .as_str()
+                .map(|n| wanted.contains(&n))
+                .unwrap_or(false)
+        })
+        .cloned()
+        .collect();
+
+    if selected.is_empty() { all.to_vec() } else { selected }
+}
+
+pub fn build_system_prompt(lang: &str, context: &str) -> String {
+    let state: WenState = super::load_state();
+    let memory_intro = if state.name.is_empty() && state.facts.is_empty() {
+        String::new()
+    } else if !state.name.is_empty() || !state.facts.is_empty() {
+        let facts_str = if state.facts.is_empty() {
+            String::new()
+        } else {
+            let facts: Vec<String> = state.facts.iter().take(10).cloned().collect();
+            format!("\n\nLo que recuerdas: {}.", facts.join(". "))
+        };
+        format!(" El usuario se llama {}.{}{}",
+            state.name,
+            if !state.name.is_empty() { "." } else { "" },
+            facts_str
+        )
+    } else {
+        String::new()
+    };
+
+    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara.";
+
+    // El contexto local es volátil (hora, tareas, eventos): va al final del
+    // último mensaje para no romper la caché del prompt en cada turno.
+    let context_line = if context.trim().is_empty() {
+        String::new()
+    } else if lang == "en" {
+        format!("Context: {}", context.trim())
+    } else {
+        format!("Contexto: {}", context.trim())
+    };
+
+    if lang == "en" {
+        format!(
+            "You are Wen, Barra's floating dock assistant for Windows 10/11.{} \
+Be brief (max 3 sentences), useful and warm. Always answer in English. \
+Write times naturally: 'at 10', never 'at 10:00'. \
+Never invent data; only report what tools confirm. \
+{} {}",
+            memory_intro,
+            tool_guidance,
+            context_line
+        )
+    } else {
+        format!(
+            "Eres Wen, la asistente del dock Barra para Windows 10/11.{} \
+Sé breve (máximo 3 frases), útil y cercana. Responde siempre en español. \
+Escribe las horas naturalmente: 'a las 10', nunca 'a las 10:00'. \
+No inventes datos; solo reporta lo que confirmen las herramientas. \
+{} {}",
+            memory_intro,
+            tool_guidance,
+            context_line
+        )
+    }
+}
+
+// ────────────────────────────────────────────────────────────────────────────────
+// EJECUCIÓN DE HERRAMIENTAS
+// ────────────────────────────────────────────────────────────────────────────────
+
+/// Obtiene el clima actual usando Open-Meteo
+async fn get_weather(city: &str) -> Result<serde_json::Value, String> {
+    use reqwest::Client;
+
+    // Primero buscar coordenadas de la ciudad
+    let geocode_url = format!(
+        "https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=en&format=json",
+        urlencoding::encode(city)
+    );
+
+    let client = Client::new();
+    let geo_response = client.get(&geocode_url).send().await.map_err(|e| e.to_string())?;
+    let geo_json: serde_json::Value = geo_response.json().await.map_err(|e| e.to_string())?;
+
+    let results = geo_json.get("results").and_then(|r| r.as_array()).ok_or("Ciudad no encontrada")?;
+    let first = results.first().ok_or("Ciudad no encontrada")?;
+
+    let lat = first.get("latitude").and_then(|v| v.as_f64()).ok_or("Coordenadas inválidas")?;
+    let lng = first.get("longitude").and_then(|v| v.as_f64()).ok_or("Coordenadas inválidas")?;
+    let city_name = first.get("name").and_then(|v| v.as_str()).unwrap_or(city);
+
+    // Obtener el clima
+    let weather_url = format!(
+        "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current_weather=true&timezone=auto",
+        lat, lng
+    );
+
+    let weather_response = client.get(&weather_url).send().await.map_err(|e| e.to_string())?;
+    let weather_json: serde_json::Value = weather_response.json().await.map_err(|e| e.to_string())?;
+
+    Ok(serde_json::json!({
+        "city": city_name,
+        "temp": weather_json.get("current_weather").and_then(|w| w.get("temperature")).and_then(|v| v.as_f64()).unwrap_or(0.0),
+        "code": weather_json.get("current_weather").and_then(|w| w.get("weathercode")).and_then(|v| v.as_i64()).unwrap_or(0),
+        "min": 0.0, // Open-Meteo no devuelve min/max en current_weather
+        "max": 0.0
+    }))
+}
+
+fn describe_weather(code: f64) -> &'static str {
+    match code as i32 {
+        0 => "Despejado",
+        1 | 2 | 3 => "Poco nublado",
+        45 | 48 => "Niebla",
+        51 | 53 | 55 => "Llovizna ligera",
+        56 | 57 => "Llovizna densa",
+        61 | 63 | 65 => "Lluvia",
+        71 | 73 | 75 => "Nieve ligera a densa",
+        80 | 81 | 82 => "Lluvia torrencial",
+        95 | 96 | 99 => "Tormenta",
+        _ => "Desconocido",
+    }
+}
+
+pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String, String> {
+    let en = lang == "en";
+
+    match tool_call.function.name.as_str() {
+        "task_add" => {
+            let args = &tool_call.function.arguments;
+            let title = super::arg_str(args, "title");
+
+            if title.is_empty() {
+                return Err(if en { "task title required" } else { "falta el título de la tarea" }.to_string());
+            }
+
+            let due = super::arg_str(args, "due");
+            let due = super::normalize_datetime(&due);
+
+            let tasks = super::load_json_array("tasks");
+            let mut next = tasks;
+            next.push(serde_json::json!({
+                "t": title,
+                "done": false,
+                "due": due
+            }));
+            super::save_json("tasks", &next);
+
+            Ok(if en {
+                format!("Task added: {}", title)
+            } else {
+                format!("Tarea añadida: {}", title)
+            })
+        }
+
+        "task_list" => {
+            let tasks = super::load_json_array("tasks");
+            let all = super::arg_bool(&tool_call.function.arguments, "all", false);
+
+            if all {
+                let lines: Vec<String> = tasks
+                    .iter()
+                    .map(|t| {
+                        let title = t.get("t").and_then(|v| v.as_str()).unwrap_or("");
+                        let done = t.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
+                        format!("{}{}", title, if done { " [hecha]" } else { " [pendiente]" })
+                    })
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if lines.is_empty() {
+                    Ok(if en { "No tasks." } else { "Sin tareas." }.to_string())
+                } else {
+                    Ok(lines.join("\n"))
+                }
+            } else {
+                let pending: Vec<String> = tasks
+                    .iter()
+                    .filter(|t| !t.get("done").and_then(|v| v.as_bool()).unwrap_or(false))
+                    .map(|t| {
+                        t.get("t")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string()
+                    })
+                    .filter(|s| !s.is_empty())
+                    .collect();
+
+                if pending.is_empty() {
+                    Ok(if en { "No pending tasks." } else { "Sin tareas pendientes." }.to_string())
+                } else {
+                    Ok(format!("Tareas pendientes: {}", pending.join(", ")))
+                }
+            }
+        }
+
+        "task_done" => {
+            let args = &tool_call.function.arguments;
+            let idx = super::arg_u64(args, "index").map(|n| n as usize);
+            let title = super::arg_str(args, "title");
+
+            let mut tasks = super::load_json_array("tasks");
+            let mut found = false;
+            for (i, t) in tasks.iter_mut().enumerate() {
+                let t_title = t.get("t").and_then(|v| v.as_str()).unwrap_or("");
+                if idx == Some(i)
+                    || (!title.is_empty() && t_title.to_lowercase().contains(&title.to_lowercase()))
+                {
+                    t["done"] = serde_json::json!(true);
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                return Err(if en { "task not found" } else { "tarea no encontrada" }.to_string());
+            }
+            super::save_json("tasks", &tasks);
+            Ok(if en { "Task marked as done." } else { "Tarea marcada como hecha." }.to_string())
+        }
+
+        "task_update" => {
+            let args = &tool_call.function.arguments;
+            let idx = super::arg_u64(args, "index").map(|n| n as usize);
+            let title = super::arg_str(args, "title");
+            let new_title = super::arg_str(args, "new_title");
+            let has_due = args.get("due").is_some();
+            let due = super::arg_str(args, "due");
+
+            let mut tasks = super::load_json_array("tasks");
+            let mut found = false;
+            for (i, t) in tasks.iter_mut().enumerate() {
+                let t_title = t.get("t").and_then(|v| v.as_str()).unwrap_or("");
+                if idx == Some(i)
+                    || (!title.is_empty() && t_title.to_lowercase().contains(&title.to_lowercase()))
+                {
+                    if !new_title.is_empty() {
+                        t["t"] = serde_json::json!(new_title);
+                    }
+                    if has_due {
+                        let normalized = super::normalize_datetime(&due);
+                        t["due"] = match normalized {
+                            Some(d) => serde_json::json!(d),
+                            None => serde_json::Value::Null,
+                        };
+                    }
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                return Err(if en { "task not found" } else { "tarea no encontrada" }.to_string());
+            }
+            super::save_json("tasks", &tasks);
+            Ok(if en { "Task updated." } else { "Tarea actualizada." }.to_string())
+        }
+
+        "task_delete" => {
+            let args = &tool_call.function.arguments;
+            let idx = super::arg_u64(args, "index").map(|n| n as usize);
+            let title = super::arg_str(args, "title");
+            let completed_only = super::arg_bool(args, "completed_only", false);
+            let no_filter = idx.is_none() && title.is_empty();
+
+            let tasks = super::load_json_array("tasks");
+            let before = tasks.len();
+            let kept: Vec<serde_json::Value> = tasks
+                .into_iter()
+                .enumerate()
+                .filter(|(i, t)| {
+                    let t_title = t.get("t").and_then(|v| v.as_str()).unwrap_or("");
+                    let done = t.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let matches = if no_filter {
+                        done
+                    } else {
+                        (idx == Some(*i)
+                            || (!title.is_empty()
+                                && t_title.to_lowercase().contains(&title.to_lowercase())))
+                            && (!completed_only || done)
+                    };
+                    !matches
+                })
+                .map(|(_, t)| t)
+                .collect();
+
+            let removed = before - kept.len();
+            if removed == 0 {
+                return Err(if en {
+                    "no matching task to delete"
+                } else {
+                    "no encontré ninguna tarea que borrar"
+                }.to_string());
+            }
+            super::save_json("tasks", &kept);
+            Ok(if en {
+                format!("Deleted {} task(s).", removed)
+            } else {
+                format!("Borradas {} tarea(s).", removed)
+            })
+        }
+
+        "task_clear_done" => {
+            let tasks = super::load_json_array("tasks");
+            let before = tasks.len();
+            let kept: Vec<serde_json::Value> = tasks
+                .into_iter()
+                .filter(|t| !t.get("done").and_then(|v| v.as_bool()).unwrap_or(false))
+                .collect();
+            let removed = before - kept.len();
+            super::save_json("tasks", &kept);
+            Ok(if en {
+                format!("Cleared {} completed task(s).", removed)
+            } else {
+                format!("Borradas {} tareas completadas.", removed)
+            })
+        }
+
+        "event_add" => {
+            let args = &tool_call.function.arguments;
+            let title = super::arg_str(args, "title");
+            let start_raw = super::arg_str(args, "start");
+            let end_raw = super::arg_str(args, "end");
+
+            if title.is_empty() || start_raw.is_empty() {
+                return Err(if en {
+                    "event title and start time required"
+                } else {
+                    "falta el título y la hora de inicio"
+                }.to_string());
+            }
+
+            let start = super::normalize_datetime(&start_raw).ok_or_else(|| {
+                if en { "invalid start time".to_string() } else { "la hora de inicio no es válida".to_string() }
+            })?;
+            let end = if end_raw.is_empty() { None } else { super::normalize_datetime(&end_raw) };
+
+            let mut events = super::load_json_array("local_events");
+            let id = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            events.push(serde_json::json!({
+                "id": id,
+                "title": title,
+                "start": start,
+                "end": end,
+                "all_day": super::arg_bool(args, "all_day", false),
+                "kind": "evento"
+            }));
+            super::save_json("local_events", &events);
+
+            Ok(if en {
+                format!("Event saved: {}", title)
+            } else {
+                format!("Evento guardado: {}", title)
+            })
+        }
+
+        "event_list" => {
+            let events = super::load_json_array("local_events");
+            let now = chrono::Local::now();
+            let all = super::arg_bool(&tool_call.function.arguments, "all", false);
+            let upcoming: Vec<String> = events
+                .iter()
+                .filter_map(|e| {
+                    let start = e.get("start").and_then(|v| v.as_str())?;
+                    let dt = super::parse_datetime(start)?;
+                    if !all && dt < now { return None; }
+                    let title = e.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                    Some(format!("{}: {}", dt.format("%d/%m %H:%M"), title))
+                })
+                .take(10)
+                .collect();
+
+            if upcoming.is_empty() {
+                Ok(if en { "No upcoming events." } else { "Sin próximos eventos." }.to_string())
+            } else {
+                Ok(format!("Próximos eventos: {}", upcoming.join("; ")))
+            }
+        }
+
+        "event_delete" => {
+            let title = super::arg_str(&tool_call.function.arguments, "title");
+            if title.is_empty() {
+                return Err(if en { "event title required" } else { "falta el título del evento" }.to_string());
+            }
+
+            let events = super::load_json_array("local_events");
+            let before = events.len();
+            let kept: Vec<serde_json::Value> = events
+                .into_iter()
+                .filter(|e| {
+                    let t = e.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                    !t.to_lowercase().contains(&title.to_lowercase())
+                })
+                .collect();
+
+            if kept.len() == before {
+                return Err(if en { "event not found" } else { "evento no encontrado" }.to_string());
+            }
+            super::save_json("local_events", &kept);
+            Ok(if en {
+                format!("Deleted event: {}", title)
+            } else {
+                format!("Evento borrado: {}", title)
+            })
+        }
+
+        "event_update" => {
+            let args = &tool_call.function.arguments;
+            let title = super::arg_str(args, "title");
+            let new_title = super::arg_str(args, "new_title");
+            let start = super::arg_str(args, "start");
+            let end = super::arg_str(args, "end");
+
+            if title.is_empty() {
+                return Err(if en { "event title required" } else { "falta el título del evento" }.to_string());
+            }
+
+            let mut events = super::load_json_array("local_events");
+            let mut found = false;
+            for e in events.iter_mut() {
+                let t = e.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                if t.to_lowercase().contains(&title.to_lowercase()) {
+                    if !new_title.is_empty() {
+                        e["title"] = serde_json::json!(new_title);
+                    }
+                    if !start.is_empty() {
+                        if let Some(normalized) = super::normalize_datetime(&start) {
+                            e["start"] = serde_json::json!(normalized);
+                        }
+                    }
+                    if !end.is_empty() {
+                        if let Some(normalized) = super::normalize_datetime(&end) {
+                            e["end"] = serde_json::json!(normalized);
+                        }
+                    }
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                return Err(if en { "event not found" } else { "evento no encontrado" }.to_string());
+            }
+            super::save_json("local_events", &events);
+            Ok(if en { "Event updated." } else { "Evento actualizado." }.to_string())
+        }
+
+        "note_write" => {
+            let args = &tool_call.function.arguments;
+            let text = args.get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+
+            if text.is_empty() {
+                return Err(if en { "note text required" } else { "falta el texto de la nota" }.to_string());
+            }
+
+            let current: String = super::load("notes", String::new());
+            let next = if current.trim().is_empty() {
+                text
+            } else {
+                format!("{}\n{}", current, text)
+            };
+            super::save("notes", &next);
+
+            Ok(if en { "Nota guardada." } else { "Nota guardada." }.to_string())
+        }
+
+        "note_read" => {
+            let notes: String = super::load("notes", String::new());
+            if notes.trim().is_empty() {
+                Ok(if en { "No notes yet." } else { "Aún no hay notas." }.to_string())
+            } else {
+                Ok(notes)
+            }
+        }
+
+        "app_open" => {
+            let name = tool_call.function.arguments.get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if name.is_empty() {
+                return Err(if en { "app name required" } else { "falta el nombre de la app" }.to_string());
+            }
+            Ok(format!("APP_OPEN:{}", name))
+        }
+
+        "media_control" => {
+            let action = tool_call.function.arguments.get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+
+            if !matches!(action.as_str(), "play" | "pause" | "next" | "prev" | "play_pause") {
+                return Err(if en { "invalid media action" } else { "acción de multimedia no válida" }.to_string());
+            }
+            Ok(format!("MEDIA:{}", action))
+        }
+
+        "weather_now" => {
+            let city = super::arg_str(&tool_call.function.arguments, "city");
+            if city.is_empty() {
+                return Err(if en { "city required" } else { "falta la ciudad" }.to_string());
+            }
+
+            // Petición real a Open-Meteo. Si la ciudad no existe, se lo decimos
+            // al modelo para que pregunte; nunca inventamos otra ciudad.
+            match get_weather(&city).await {
+                Ok(w) => {
+                    let temp = w.get("temp").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let code = w.get("code").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let city_name = w.get("city").and_then(|v| v.as_str()).unwrap_or(&city);
+                    let desc = describe_weather(code);
+
+                    if lang == "en" {
+                        Ok(format!("{}: {}°, {}", city_name, temp.round() as i32, desc))
+                    } else {
+                        Ok(format!("En {}: {}°, {}", city_name, temp.round() as i32, desc.to_lowercase()))
+                    }
+                }
+                Err(e) => {
+                    if e.contains("no encontrada") || e.contains("not found") {
+                        Ok(if lang == "en" {
+                            format!("I could not find the city «{}».", city)
+                        } else {
+                            format!("No encontré la ciudad «{}».", city)
+                        })
+                    } else {
+                        Err(format!("Error obteniendo el clima: {}", e))
+                    }
+                }
+            }
+        }
+
+        "system_stats" => {
+            let s = crate::system_stats::get_system_stats();
+            Ok(format!(
+                "CPU: {}%, RAM: {}%, GPU: {}%",
+                s.cpu.round() as i32,
+                s.ram.round() as i32,
+                s.gpus.first().map(|g| g.usage.round() as i32).unwrap_or(0)
+            ))
+        }
+
+        "memory" => {
+            let action = tool_call.function.arguments.get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            let text = tool_call.function.arguments.get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+
+            let mut state = super::load_state();
+
+            match action.as_str() {
+                "remember" => {
+                    if text.is_empty() {
+                        return Err(if en { "text required" } else { "falta el texto" }.to_string());
+                    }
+                    if state.facts.len() >= 20 {
+                        state.facts.remove(0);
+                    }
+                    state.facts.push(text.clone());
+                    save_state(&state);
+                    Ok(if en { format!("Lo recordaré: {}", text) } else { format!("Lo recordaré: {}", text) }.to_string())
+                }
+                "forget" => {
+                    if text.eq_ignore_ascii_case("all") || text.is_empty() {
+                        state = WenState::default();
+                    } else {
+                        state.facts.retain(|f| !f.to_lowercase().contains(&text.to_lowercase()));
+                        if state.name.to_lowercase().contains(&text.to_lowercase()) {
+                            state.name.clear();
+                        }
+                    }
+                    save_state(&state);
+                    Ok(if en { "Lo he olvidado." } else { "Lo he olvidado." }.to_string())
+                }
+                _ => Err(if en { "invalid memory action" } else { "acción de memoria no válida" }.to_string())
+            }
+        }
+
+        "setting_set" => {
+            let key = tool_call.function.arguments.get("key")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let value = tool_call.function.arguments.get("value")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+
+            if key.is_empty() || value.is_empty() {
+                return Err(if en { "setting key and value required" } else { "faltan clave y valor del ajuste" }.to_string());
+            }
+            // Notificar confirmación pendiente
+            Ok(format!("CONFIRM:{}:{}", key, value))
+        }
+
+        "semantic_search" => {
+            let query = super::arg_str(&tool_call.function.arguments, "query");
+
+            if query.is_empty() {
+                return Err(if en { "query required" } else { "falta la consulta" }.to_string());
+            }
+
+            // Buscar en memoria semántica
+            match crate::embeddings::search_semantic_memory(query, 10) {
+                Ok(results) => {
+                    let mut output = if en { "Found:" } else { "Encontré:" }.to_string();
+                    for r in results.iter().take(3) {
+                        let text = r.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                        if !text.is_empty() {
+                            output.push_str(&format!("\n- {}", text));
+                        }
+                    }
+                    Ok(output)
+                }
+                Err(e) => Err(e)
+            }
+        }
+
+        "semantic_forget" => {
+            let pattern = tool_call.function.arguments.get("pattern")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+
+            if pattern.is_empty() {
+                return Err(if en { "pattern required" } else { "falta el patrón" }.to_string());
+            }
+
+            // Para olvidar, primero buscamos y luego borramos
+            match crate::embeddings::search_semantic_memory(pattern, 10) {
+                Ok(results) => {
+                    for r in results {
+                        if let Some(id) = r.get("id").and_then(|v| v.as_str()) {
+                            let _ = crate::embeddings::forget_semantic_fact(id.to_string());
+                        }
+                    }
+                    Ok(if en { "Lo he olvidado." } else { "Lo he olvidado." }.to_string())
+                }
+                Err(e) => Err(e)
+            }
+        }
+
+        "semantic_recall" => {
+            let query = super::arg_str(&tool_call.function.arguments, "query");
+
+            if query.is_empty() {
+                return Err(if en { "query required" } else { "falta la consulta" }.to_string());
+            }
+
+            // Recuperar información relevante
+            match crate::embeddings::search_semantic_memory(query.to_string(), 0) {
+                Ok(results) => {
+                    if results.is_empty() {
+                        Ok(if en { "I don't have relevant information." } else { "No tengo información relevante." }.to_string())
+                    } else {
+                        let first = results.first();
+                        Ok(first.and_then(|r| r.get("text").and_then(|v| v.as_str())).unwrap_or("").to_string())
+                    }
+                }
+                Err(e) => Err(e)
+            }
+        }
+
+        _ => Err(format!("unknown tool: {}", tool_call.function.name))
+    }
+}
+
+// ────────────────────────────────────────────────────────────────────────────────
+// CHAT CON EL PROVEEDOR DE IA
+// ────────────────────────────────────────────────────────────────────────────────
+
+async fn call_api(
+    client: &reqwest::Client,
+    url: &str,
+    cfg: &crate::AiConfig,
+    messages: &[serde_json::Value],
+    tools: &[serde_json::Value],
+    use_tools: bool,
+) -> Result<serde_json::Value, String> {
+    // Limpiar reasoning_content y reasoning de TODOS los mensajes (algunos proveedores no lo soportan)
+    let clean_messages: Vec<serde_json::Value> = messages.iter().map(|m| {
+        let mut cm = m.clone();
+        cm["reasoning"] = serde_json::Value::Null;
+        cm["reasoning_content"] = serde_json::Value::Null;
+        cm
+    }).collect();
+
+    let mut body = serde_json::json!({
+        "model": cfg.model,
+        "messages": clean_messages,
+        "temperature": 0.3,
+        "max_tokens": 400,
+    });
+
+    // Las herramientas se envían también a proveedores locales (Ollama).
+    if use_tools {
+        body["tools"] = serde_json::json!(tools);
+        body["tool_choice"] = serde_json::json!("auto");
+    }
+
+    let mut request = client
+        .post(url)
+        .header("Content-Type", "application/json");
+
+    if !cfg.api_key.trim().is_empty() {
+        request = request.header("Authorization", format!("Bearer {}", cfg.api_key.trim()));
+    }
+
+    let response = request.json(&body).send().await.map_err(|e| e.to_string())?;
+    let status = response.status();
+    let raw = response.text().await.unwrap_or_default();
+
+    if !status.is_success() {
+        return Err(format!("API {}: {}", status, raw.chars().take(200).collect::<String>()));
+    }
+
+    serde_json::from_str(&raw).map_err(|e| e.to_string())
+}
+
+// ────────────────────────────────────────────────────────────────────────────────
+// PUNTO DE ENTRADA PRINCIPAL
+// ────────────────────────────────────────────────────────────────────────────────
+
+/// Si la URL apunta a Ollama, devuelve su endpoint nativo /api/chat. El endpoint
+/// compatible con OpenAI ignora contexto, límite de respuesta y el modo sin
+/// razonamiento; el nativo los respeta y gasta menos CPU.
+fn ollama_chat_url(base: &str) -> Option<String> {
+    let b = base.trim().trim_end_matches('/');
+    let lower = b.to_lowercase();
+    // Cualquier Ollama local vale, use el puerto que use. También se acepta
+    // 11434 en otro equipo de la red. Nada de un puerto o modelo fijos.
+    let looks_local = lower.contains("localhost")
+        || lower.contains("127.0.0.1")
+        || lower.contains("[::1]");
+    if !looks_local && !lower.contains(":11434") {
+        return None;
+    }
+    // Puede llegar la raíz, la raíz + /v1 o la URL completa de chat; en los
+    // tres casos hay que quedarse con la raíz antes de añadir /api/chat.
+    let root = b
+        .trim_end_matches("/chat/completions")
+        .trim_end_matches("/v1")
+        .trim_end_matches('/');
+    Some(format!("{}/api/chat", root))
+}
+
+/// Hilos del proceso: Ollama usa la mitad de los núcleos lógicos por defecto
+/// (8 de 16 en este equipo), que ya deja margen al sistema. Para bajarlo más,
+/// el único ajuste que funciona en esta versión es OLLAMA_NUM_THREADS.
+async fn call_ollama_chat(
+    client: &reqwest::Client,
+    native_url: &str,
+    cfg: &crate::AiConfig,
+    messages: &[serde_json::Value],
+    tools: &[serde_json::Value],
+    use_tools: bool,
+) -> Result<serde_json::Value, String> {
+    let clean_messages: Vec<serde_json::Value> = messages
+        .iter()
+        .map(|m| {
+            let mut cm = m.clone();
+            cm["reasoning"] = serde_json::Value::Null;
+            cm["reasoning_content"] = serde_json::Value::Null;
+            cm
+        })
+        .collect();
+
+    let mut body = serde_json::json!({
+        "model": cfg.model,
+        "messages": clean_messages,
+        "stream": false,
+        "keep_alive": "5m",
+        "options": {
+            "num_ctx": 4096,
+            "num_predict": 320,
+            "temperature": 0.3
+        }
+    });
+
+    // Qwen3 razona por defecto y gasta CPU en pensamientos que no se muestran.
+    if cfg.model.to_lowercase().contains("qwen3") {
+        body["think"] = serde_json::json!(false);
+    }
+    if use_tools {
+        body["tools"] = serde_json::json!(tools);
+    }
+
+    let response = client
+        .post(native_url)
+        .header("Content-Type", "application/json")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = response.status();
+    let raw = response.text().await.unwrap_or_default();
+
+    if !status.is_success() {
+        return Err(format!("API {}: {}", status, raw.chars().take(200).collect::<String>()));
+    }
+
+    let parsed: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    if std::env::var("BARRA_DEBUG_PROMPT").is_ok() {
+        println!(
+            "[ollama] herramientas={} prompt={} tokens, respuesta={} tokens, evaluado={:.1}s, carga={:.1}s",
+            tools.len(),
+            parsed.get("prompt_eval_count").and_then(|v| v.as_u64()).unwrap_or(0),
+            parsed.get("eval_count").and_then(|v| v.as_u64()).unwrap_or(0),
+            parsed.get("eval_duration").and_then(|v| v.as_u64()).unwrap_or(0) as f64 / 1e9,
+            parsed.get("load_duration").and_then(|v| v.as_u64()).unwrap_or(0) as f64 / 1e9,
+        );
+        println!(
+            "[ollama] lectura de prompt={:.1}s",
+            parsed.get("prompt_eval_duration").and_then(|v| v.as_u64()).unwrap_or(0) as f64 / 1e9
+        );
+    }
+    let message = parsed
+        .get("message")
+        .cloned()
+        .ok_or_else(|| "respuesta de Ollama sin mensaje".to_string())?;
+
+    // Se normaliza a la forma de OpenAI para reutilizar el resto del agente.
+    Ok(serde_json::json!({ "choices": [{ "message": message }] }))
+}
+
+/// Envía la petición al endpoint adecuado: Ollama nativo cuando se puede y la
+/// API compatible con OpenAI en el resto de casos.
+async fn call_model(
+    client: &reqwest::Client,
+    url: &str,
+    cfg: &crate::AiConfig,
+    messages: &[serde_json::Value],
+    tools: &[serde_json::Value],
+    use_tools: bool,
+) -> Result<serde_json::Value, String> {
+    if let Some(native) = ollama_chat_url(url) {
+        match call_ollama_chat(client, &native, cfg, messages, tools, use_tools).await {
+            Ok(v) => Ok(v),
+            Err(e) if e.contains("404") => {
+                call_api(client, url, cfg, messages, tools, use_tools).await
+            }
+            Err(e) => Err(e),
+        }
+    } else {
+        call_api(client, url, cfg, messages, tools, use_tools).await
+    }
+}
+
+/// Detecta el rechazo de la API por enviar herramientas (modelo o servidor sin
+/// soporte). Solo entonces se reintenta sin herramientas.
+fn looks_like_tool_error(err: &str) -> bool {
+    let e = err.to_lowercase();
+    e.contains("does not support tool")
+        || e.contains("tools are not supported")
+        || e.contains("tool_calls")
+        || (e.contains("400") && e.contains("tool"))
+}
+
+fn clean_phrase(s: &str) -> String {
+    s.trim_matches(|c: char| {
+        !c.is_alphanumeric() && c != ' ' && c != 'á' && c != 'é' && c != 'í'
+            && c != 'ó' && c != 'ú' && c != 'ñ'
+    })
+    .trim()
+    .to_string()
+}
+
+/// Petición de acción clara (imperativo). Sirve para no aceptar un "ya lo he
+/// hecho" del modelo cuando no ha llamado a ninguna herramienta.
+fn asks_for_action(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    const VERBS: &[&str] = &[
+        "añade", "anade", "agrega", "crea", "borra", "elimina", "quita", "marca",
+        "completa", "actualiza", "cambia", "modifica", "mueve", "apunta", "anota",
+        "abre", "lanza", "ejecuta", "reproduce", "pausa", "sube", "baja", "recuerda",
+        "olvida", "programa", "agenda", "pon", "guarda", "add", "create", "delete",
+        "remove", "mark", "clear", "update", "open", "launch", "play", "pause",
+        "remember", "forget", "schedule", "save",
+    ];
+    VERBS.iter().any(|v| lower.contains(v))
+}
+
+fn is_known_tool(name: &str) -> bool {
+    build_tool_schemas()
+        .iter()
+        .any(|t| t["function"]["name"].as_str() == Some(name))
+}
+
+/// Algunos modelos pequeños no devuelven `tool_calls` y escriben la llamada
+/// como texto JSON. Se acepta solo si todo el mensaje es ese objeto y el
+/// nombre es una herramienta real: una respuesta normal nunca se interpreta.
+fn parse_text_tool_call(content: &str) -> Option<serde_json::Value> {
+    let mut text = content.trim();
+    if let Some(rest) = text.strip_prefix("```json").or_else(|| text.strip_prefix("```")) {
+        text = rest.trim();
+    }
+    if let Some(rest) = text.strip_suffix("```") {
+        text = rest.trim();
+    }
+    if !text.starts_with('{') || !text.ends_with('}') || text.len() > 1000 {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let function = value.get("function").cloned().unwrap_or_else(|| value.clone());
+    let name = function.get("name").and_then(|n| n.as_str())?;
+    if !is_known_tool(name) {
+        return None;
+    }
+    let args = function
+        .get("arguments")
+        .or_else(|| function.get("parameters"))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    Some(serde_json::json!({
+        "id": format!("text_call_{}", name),
+        "type": "function",
+        "function": { "name": name, "arguments": args }
+    }))
+}
+
+/// Respuestas que no necesitan modelo ni API. Se comprueban antes de exigir
+/// configuración, y nunca interceptan una petición real: solo coincidencias
+/// completas, no "empieza por".
+fn local_reply(text: &str, lang: &str) -> Option<String> {
+    let en = lang == "en";
+    let lower = text.trim().to_lowercase();
+    let clean = clean_phrase(&lower);
+
+    if lower.len() < 30 {
+        let is_greeting = [
+            "hola", "ola", "buenas", "buenos dias", "buenos días",
+            "buen dia", "buen día", "hey", "hi", "hello",
+            "qué tal", "que tal", "cómo estás", "como estas",
+            "how are you", "whats up", "what's up",
+        ].iter().any(|g| clean == *g);
+        if is_greeting {
+            return Some(if en { "Hi. What can I do for you?" } else { "Hola. ¿Qué necesitas?" }.into());
+        }
+    }
+
+    let asks_time = [
+        "qué hora es", "que hora es", "qué horas son", "que horas son",
+        "dime la hora", "la hora", "what time is it", "what's the time",
+        "whats the time", "what is the time",
+    ].iter().any(|p| clean == *p);
+    let asks_date = [
+        "qué día es hoy", "que dia es hoy", "qué fecha es hoy", "que fecha es hoy",
+        "dime la fecha", "what day is it", "what's the date", "what is the date",
+        "whats the date",
+    ].iter().any(|p| clean == *p);
+
+    if !asks_time && !asks_date {
+        return None;
+    }
+    let now = chrono::Local::now();
+    let time = now.format("%H:%M").to_string();
+    let date = now.format("%d/%m/%Y").to_string();
+    Some(if asks_time && asks_date {
+        if en { format!("It is {} on {}.", time, date) } else { format!("Son las {} del {}.", time, date) }
+    } else if asks_time {
+        if en { format!("It is {}.", time) } else { format!("Son las {}.", time) }
+    } else if en {
+        format!("Today is {}.", date)
+    } else {
+        format!("Hoy es {}.", date)
+    })
+}
+
+pub async fn run(text: &str, lang: &str, city: &str) -> WenResult {
+    let cfg = crate::load_ai_config();
+    let en = lang == "en";
+
+    // Saludo, hora y fecha se responden sin modelo ni API.
+    if let Some(answer) = local_reply(text, lang) {
+        return WenResult { text: answer, tools: vec![], actions: vec![], source: "local".into() };
+    }
+
+    if (cfg.api_key.trim().is_empty() && !is_local_ai_url(cfg.base_url.trim())) || cfg.base_url.trim().is_empty() {
+        let msg = if en {
+            "I'd love to help, but I need an AI model configured. You can add one in Settings."
+        } else {
+            "Me encantaría ayudarte, pero necesito un modelo de IA. Puedes añadirlo en Ajustes."
+        };
+        return WenResult {
+            text: msg.into(),
+            tools: vec![],
+            actions: vec![],
+            source: "error".into()
+        };
+    }
+
+    let url = format!("{}/chat/completions", cfg.base_url.trim().trim_end_matches('/'));
+    // Tiempo límite: un proveedor colgado no debe dejar a Wen pensando sin fin.
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(180))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+
+    // Contexto local
+    let now = chrono::Local::now();
+    let tasks = super::load_json_array("tasks");
+    let pending: Vec<String> = tasks.iter()
+        .filter(|t| !t.get("done").and_then(|v| v.as_bool()).unwrap_or(false))
+        .map(|t| t.get("t").and_then(|v| v.as_str()).unwrap_or("").to_string())
+        .filter(|s| !s.is_empty())
+        .take(5)
+        .collect();
+    let events = super::load_json_array("local_events");
+    let upcoming: Vec<String> = events.iter().filter_map(|e| {
+        let start = e.get("start").and_then(|v| v.as_str())?;
+        let dt = super::parse_datetime(start)?;
+        if dt < now { return None; }
+        let title = e.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        Some(format!("{}: {}", dt.format("%d/%m %H:%M"), title))
+    }).take(3).collect();
+    let state = super::load_state();
+    let facts = state.facts.iter().take(5).cloned().collect::<Vec<_>>().join("; ");
+    let pending_str = if pending.is_empty() {
+        if lang == "en" { "none" } else { "ninguna" }
+    } else {
+        &pending.join(", ")
+    };
+    let upcoming_str = if upcoming.is_empty() {
+        if lang == "en" { "none" } else { "ninguno" }
+    } else {
+        &upcoming.join("; ")
+    };
+
+    let context = if lang == "en" {
+        format!(
+            "Local time: {} ({}).\nPending tasks: {}.\nUpcoming events: {}.\nCity: {}.\nRemembered: {}.",
+            now.format("%H:%M"),
+            now.format("%d/%m/%Y"),
+            pending_str,
+            upcoming_str,
+            if city.is_empty() { "unknown" } else { city },
+            if facts.is_empty() { "nothing" } else { &facts }
+        )
+    } else {
+        format!(
+            "Hora local: {} ({}).\nTareas pendientes: {}.\nPróximos eventos: {}.\nCiudad: {}.\nRecuerda: {}.",
+            now.format("%H:%M"),
+            now.format("%d/%m/%Y"),
+            pending_str,
+            upcoming_str,
+            if city.is_empty() { "desconocida" } else { city },
+            if facts.is_empty() { "nada" } else { &facts }
+        )
+    };
+
+    let system_prompt = build_system_prompt(lang, "");
+    let all_tools = build_tool_schemas();
+    let tools_schema = select_tools(text, &all_tools);
+    let topic_matched = tools_schema.len() < all_tools.len();
+
+    // Las herramientas también se envían a proveedores locales: Ollama las
+    // soporta en /v1/chat/completions y son imprescindibles para escribir datos.
+    // Si un modelo o servidor no las acepta, se reintenta una vez sin ellas.
+    let mut use_tools = true;
+    let mut retried_without_tools = false;
+    let mut forced_action = false;
+
+    // Cargar historial y añadir nuevo mensaje
+    let mut messages: Vec<serde_json::Value> = load_chat_history();
+    messages.insert(0, serde_json::json!({ "role": "system", "content": system_prompt }));
+    add_user_message(&mut messages, &with_context(text, &context));
+
+    let mut tool_names: Vec<String> = Vec::new();
+    let mut actions: Vec<WenAction> = Vec::new();
+    let mut answer = String::new();
+
+    // Loop: hasta respuesta final o error
+    for _turn in 0..5 {
+        let parsed = match call_model(&client, &url, &cfg, &messages, &tools_schema, use_tools).await {
+            Ok(v) => v,
+            Err(e) => {
+                // Proveedor sin soporte de herramientas: reintentar sin ellas.
+                if use_tools && !retried_without_tools && looks_like_tool_error(&e) {
+                    use_tools = false;
+                    retried_without_tools = true;
+                    continue;
+                }
+                // Guardar historial intermitente por si reintenta
+                save_chat_history(&messages);
+                return WenResult {
+                    text: if lang == "en" {
+                        format!("Could not reach assistant: {}", e)
+                    } else {
+                        format!("No pude conectar: {}", e)
+                    },
+                    tools: tool_names,
+                    actions,
+                    source: "error".into()
+                };
+            }
+        };
+
+        let choice = &parsed["choices"][0];
+        let msg = choice["message"].clone();
+
+        // Tool calls
+        let mut calls = msg["tool_calls"].as_array().cloned().unwrap_or_default();
+        // Modelos que escriben la llamada como texto en vez de tool_calls.
+        if calls.is_empty() {
+            if let Some(call) = parse_text_tool_call(msg["content"].as_str().unwrap_or("")) {
+                calls.push(call);
+            }
+        }
+        if !calls.is_empty() {
+            let mut results: Vec<serde_json::Value> = Vec::new();
+
+            for c in calls {
+                let call_id = c.get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&format!("call_{}", std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0)))
+                    .to_string();
+
+                let name = c["function"]["name"].as_str().unwrap_or("").to_string();
+                // OpenAI manda los argumentos como texto JSON; Ollama nativo
+                // los manda ya como objeto.
+                let args_str = match &c["function"]["arguments"] {
+                    serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(s)
+                        .unwrap_or_else(|_| serde_json::json!({})),
+                    v @ serde_json::Value::Object(_) => v.clone(),
+                    _ => serde_json::json!({}),
+                };
+
+                if name.is_empty() { continue; }
+
+                let tool_call = ToolCallInfo {
+                    id: call_id.clone(),
+                    function: super::ToolFunction {
+                        name: name.clone(),
+                        arguments: args_str,
+                    },
+                };
+
+                tool_names.push(name.clone());
+                actions.push(WenAction {
+                    name: name.clone(),
+                    args: tool_call.function.arguments.clone()
+                });
+
+                let result = match super::execute_tool(&tool_call, lang).await {
+                    Ok(r) => r,
+                    Err(e) => format!("Error executing {}: {}", name, e),
+                };
+
+                results.push(serde_json::json!({
+                    "tool_call_id": call_id,
+                    "role": "tool",
+                    "name": name,
+                    "tool_name": name,
+                    "content": result
+                }));
+            }
+
+            // Manejo de modelos de razonamiento - limpiar reasoning_content
+        // Nemotron y otros modelos devuelven 'reasoning_content' que la API OpenAI no soporta
+        let mut clean_msg = msg.clone();
+        clean_msg["reasoning"] = serde_json::Value::Null;
+        clean_msg["reasoning_content"] = serde_json::Value::Null;
+
+        messages.push(clean_msg);
+            messages.extend(results);
+            continue;
+        }
+
+        // Respuesta final
+        let mut content = msg["content"].as_str().unwrap_or("").trim().to_string();
+
+        // Manejo de modelos de razonamiento - si el contenido está vacío y tiene reasoning, usar el reasoning
+        if content.is_empty() && !msg["reasoning"].is_null() {
+            content = msg["reasoning"].as_str().unwrap_or("").trim().to_string();
+        }
+        if content.is_empty() && !msg["reasoning_content"].is_null() {
+            content = msg["reasoning_content"].as_str().unwrap_or("").trim().to_string();
+        }
+
+        // Mensaje vacío de nuevo intento con más tokens
+        if content.is_empty() {
+            // Usar call_api que ya limpia reasoning_content
+            let parsed = match call_model(&client, &url, &cfg, &messages, &tools_schema, use_tools).await {
+                Ok(v) => v,
+                Err(_) => {
+                    save_chat_history(&messages);
+                    return WenResult {
+                        text: if lang == "en" {
+                            "Could not reach assistant on retry"
+                        } else {
+                            "No pude conectar al reintentar"
+                        }.into(),
+                        tools: tool_names,
+                        actions,
+                        source: "error".into()
+                    };
+                }
+            };
+            content = parsed["choices"][0]["message"]["content"].as_str().unwrap_or("").trim().to_string();
+        }
+
+        if content.is_empty() {
+            save_chat_history(&messages);
+            return WenResult {
+                text: if lang == "en" {
+                    "I couldn't produce an answer. Try asking differently."
+                } else {
+                    "No pude generar una respuesta. Prueba con otra pregunta."
+                }.into(),
+                tools: tool_names,
+                actions,
+                source: "error".into()
+            };
+        }
+
+        // Un modelo pequeño a veces contesta "hecho" sin llamar a ninguna
+        // herramienta. Se le exige una vez que la use de verdad.
+        if topic_matched && tool_names.is_empty() && !forced_action && asks_for_action(text) {
+            forced_action = true;
+            messages.push(serde_json::json!({ "role": "assistant", "content": content }));
+            messages.push(serde_json::json!({
+                "role": "user",
+                "content": if en {
+                    "You have not used any tool. Perform the action with the right tool; never claim it is done without calling it."
+                } else {
+                    "No has usado ninguna herramienta. Ejecuta la acción con la herramienta adecuada; no afirmes que está hecha sin llamarla."
+                }
+            }));
+            continue;
+        }
+
+        answer = content;
+        break;
+    }
+
+    // Guardar respuesta en historial
+    add_assistant_message(&mut messages, &answer, None);
+    save_chat_history(&messages);
+
+    WenResult {
+        text: answer,
+        tools: tool_names,
+        actions,
+        source: "api".into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_tool_call_is_accepted_only_when_it_is_the_whole_message() {
+        let call = parse_text_tool_call(
+            r#"{"name":"task_add","arguments":{"t":"comprar pan"}}"#,
+        )
+        .expect("debería aceptar la llamada como texto");
+        assert_eq!(call["function"]["name"], "task_add");
+        assert_eq!(call["function"]["arguments"]["t"], "comprar pan");
+
+        assert!(
+            parse_text_tool_call(r#"Claro, usa {"name":"task_add","arguments":{}}"#).is_none(),
+            "una respuesta con prosa no es una llamada"
+        );
+        assert!(
+            parse_text_tool_call(r#"{"name":"inventada","arguments":{}}"#).is_none(),
+            "solo se aceptan herramientas reales"
+        );
+    }
+
+    #[test]
+    fn local_context_goes_in_the_last_message() {
+        let text = with_context("borra las tareas", "Hora local: 10:00");
+        assert!(text.starts_with("borra las tareas"));
+        assert!(text.contains("Hora local: 10:00"));
+        assert_eq!(with_context("hola", ""), "hola");
+    }
+
+    #[test]
+    fn history_respects_the_char_budget() {
+        let mut history: Vec<serde_json::Value> = Vec::new();
+        for i in 0..12 {
+            history.push(serde_json::json!({ "role": "user", "content": "a".repeat(2000) }));
+            history.push(serde_json::json!({ "role": "assistant", "content": "b".repeat(2000) }));
+            assert!(i < 12);
+        }
+        trim_history(&mut history);
+        let total: usize = history
+            .iter()
+            .filter_map(|m| m.get("content").and_then(|c| c.as_str()))
+            .map(|s| s.chars().count())
+            .sum();
+        assert!(total <= HISTORY_CHAR_BUDGET, "historial de {} caracteres", total);
+        assert_eq!(
+            history.first().and_then(|m| m.get("role")).and_then(|r| r.as_str()),
+            Some("user"),
+            "el historial debe empezar por el usuario"
+        );
+    }
+
+    #[test]
+    fn only_tools_of_the_topic_are_sent() {
+        let all = build_tool_schemas();
+        let names = |tools: Vec<serde_json::Value>| -> Vec<String> {
+            tools
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap_or("").to_string())
+                .collect()
+        };
+
+        let tasks = names(select_tools("borra las tareas finalizadas", &all));
+        assert!(tasks.contains(&"task_clear_done".to_string()));
+        assert!(!tasks.contains(&"weather_now".to_string()));
+        assert!(tasks.len() < all.len());
+
+        let weather = names(select_tools("¿qué tiempo hace en Madrid?", &all));
+        assert!(weather.contains(&"weather_now".to_string()));
+        assert!(!weather.contains(&"task_add".to_string()));
+
+        // Sin tema claro se envían todas: nunca se deja al modelo sin opciones.
+        assert_eq!(select_tools("cuéntame algo curioso", &all).len(), all.len());
+    }
+
+    #[test]
+    fn tool_schemas_are_valid() {
+        let t = build_tool_schemas();
+        assert!(!t.is_empty());
+        assert_eq!(t[0]["type"], "function");
+        assert!(t[0]["function"]["name"].as_str().unwrap().starts_with("task"));
+    }
+
+    #[test]
+    fn tool_names_are_consistent() {
+        let t = build_tool_schemas();
+        let names: Vec<&str> = t.iter().map(|s| s["function"]["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"task_add"));
+        assert!(names.contains(&"task_list"));
+        assert!(names.contains(&"task_delete"));
+        assert!(names.contains(&"task_clear_done"));
+        assert!(names.contains(&"event_add"));
+        assert!(names.contains(&"event_delete"));
+        assert!(names.contains(&"event_update"));
+        assert!(names.contains(&"weather_now"));
+    }
+
+    #[test]
+    fn tool_schemas_do_not_require_unknown_fields() {
+        for schema in build_tool_schemas() {
+            let params = &schema["function"]["parameters"];
+            if let Some(required) = params["required"].as_array() {
+                let props = params["properties"].as_object();
+                for key in required {
+                    let key = key.as_str().unwrap_or("");
+                    assert!(
+                        props.map(|p| p.contains_key(key)).unwrap_or(false),
+                        "{} requiere un campo que no existe: {}",
+                        schema["function"]["name"],
+                        key
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn args_are_coerced_from_strings() {
+        let args = serde_json::json!({ "all": "true", "index": "2", "title": 3 });
+        assert!(super::super::arg_bool(&args, "all", false));
+        assert_eq!(super::super::arg_u64(&args, "index"), Some(2));
+        assert_eq!(super::super::arg_str(&args, "title"), "3");
+        assert!(!super::super::arg_bool(&args, "missing", false));
+    }
+
+    #[test]
+    fn datetimes_are_normalized_to_rfc3339() {
+        let naive = super::super::normalize_datetime("2026-12-12T10:30:00").unwrap();
+        assert!(chrono::DateTime::parse_from_rfc3339(&naive).is_ok());
+        assert!(super::super::normalize_datetime("no es una fecha").is_none());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_local_ollama_handles_tasks_end_to_end() {
+        // Verificación real con un servidor local, sin fijar proveedor ni
+        // modelo en el código. Se ejecuta a mano:
+        //   $env:BARRA_TEST_AI_URL="http://localhost:11434/v1"
+        //   $env:BARRA_TEST_AI_MODEL="<modelo instalado>"
+        //   cargo test live_local_ollama -- --ignored --test-threads=1
+        let (Ok(base_url), Ok(model)) = (
+            std::env::var("BARRA_TEST_AI_URL"),
+            std::env::var("BARRA_TEST_AI_MODEL"),
+        ) else {
+            return;
+        };
+        let tmp = std::env::temp_dir().join("barra-live-agent-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("barra").join("agent")).unwrap();
+        std::env::set_var("APPDATA", &tmp);
+        let cfg = serde_json::json!({
+            "api_key": "",
+            "base_url": base_url,
+            "model": model
+        });
+        std::fs::write(tmp.join("barra").join("ai.json"), cfg.to_string()).unwrap();
+
+        let t0 = std::time::Instant::now();
+        let added = tauri::async_runtime::block_on(run("Añade la tarea: comprar pan", "es", ""));
+        println!("[tiempo] crear tarea: {:.1}s", t0.elapsed().as_secs_f64());
+        assert_eq!(added.source, "api", "respuesta del agente: {}", added.text);
+
+        let tasks = super::super::load_json_array("tasks");
+        assert!(
+            tasks.iter().any(|t| t.get("t").and_then(|v| v.as_str()) == Some("comprar pan")),
+            "no se creó la tarea. Respuesta: {}",
+            added.text
+        );
+
+        // Marcarla como hecha y borrarla con el mismo lenguaje que usa el usuario.
+        let t1 = std::time::Instant::now();
+        let done = tauri::async_runtime::block_on(run("marca comprar pan como hecha", "es", ""));
+        println!("[tiempo] marcar hecha: {:.1}s", t1.elapsed().as_secs_f64());
+        assert_eq!(done.source, "api", "respuesta del agente: {}", done.text);
+        let t2 = std::time::Instant::now();
+        let cleared = tauri::async_runtime::block_on(run("borra las tareas finalizadas", "es", ""));
+        println!("[tiempo] borrar finalizadas: {:.1}s", t2.elapsed().as_secs_f64());
+        assert_eq!(cleared.source, "api", "respuesta del agente: {}", cleared.text);
+
+        let tasks = super::super::load_json_array("tasks");
+        assert!(
+            !tasks.iter().any(|t| t.get("t").and_then(|v| v.as_str()) == Some("comprar pan")),
+            "la tarea completada sigue ahí. Respuesta: {}",
+            cleared.text
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn ollama_detection_is_port_neutral() {
+        assert_eq!(
+            ollama_chat_url("http://localhost:1234/v1").as_deref(),
+            Some("http://localhost:1234/api/chat")
+        );
+        assert_eq!(
+            ollama_chat_url("http://192.168.1.50:11434/v1").as_deref(),
+            Some("http://192.168.1.50:11434/api/chat")
+        );
+        assert!(ollama_chat_url("https://api.openai.com/v1").is_none());
+        // La URL que arma el agente incluye /chat/completions; también debe
+        // resolver a la raíz de Ollama.
+        assert_eq!(
+            ollama_chat_url("http://localhost:11434/v1/chat/completions").as_deref(),
+            Some("http://localhost:11434/api/chat")
+        );
+        assert_eq!(
+            ollama_chat_url("http://localhost:11434/chat/completions").as_deref(),
+            Some("http://localhost:11434/api/chat")
+        );
+    }
+
+    #[test]
+    fn tool_schemas_fit_a_small_context() {
+        let bytes = serde_json::to_string(&build_tool_schemas()).unwrap().len();
+        println!("herramientas: {} bytes (~{} tokens)", bytes, bytes / 4);
+        assert!(bytes < 14000, "el esquema de herramientas es demasiado grande: {} bytes", bytes);
+    }
+
+    #[test]
+    fn history_starts_at_a_user_message() {
+        let mut history = vec![
+            serde_json::json!({ "role": "tool", "content": "huérfano" }),
+            serde_json::json!({ "role": "assistant", "content": "hola" }),
+            serde_json::json!({ "role": "user", "content": "pregunta" }),
+            serde_json::json!({ "role": "assistant", "content": "respuesta" }),
+        ];
+        trim_history(&mut history);
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0]["role"], "user");
+    }
+
+    #[test]
+    fn greeting_answers_locally_without_api() {
+        let reply = local_reply("hola", "es").unwrap();
+        assert!(reply.contains("Hola"));
+    }
+
+    #[test]
+    fn a_greeting_with_a_request_is_not_intercepted() {
+        assert!(local_reply("hola, borra las tareas hechas", "es").is_none());
+    }
+
+    #[test]
+    fn time_question_answers_locally() {
+        let reply = local_reply("¿Qué hora es?", "es").unwrap();
+        assert!(reply.contains("Son las"));
+    }
+}
