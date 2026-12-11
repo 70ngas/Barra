@@ -84,7 +84,10 @@ export default function AgendaPanel({
           if (e.key === 'Enter') add();
         }}
       />
-      <DateTimeField value={start} onChange={setStart} lang={lang} />
+      {/* Sin desplegables de hora: quedaban dos filas de desplegables y se
+          leia duplicado. Aqui se elige el dia; la hora queda la del campo
+          (09:00 si es nueva). El unico desplegable visible es Tipo. */}
+      <DateTimeField value={start} onChange={setStart} lang={lang} showTime={false} />
       <div className="event-form-row">
         <label className="event-kind">
           <span>{en ? 'Type' : 'Tipo'}</span>
