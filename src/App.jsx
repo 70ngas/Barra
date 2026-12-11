@@ -12,6 +12,7 @@ import { localizeError, spokenApiError } from './utils/errors.js';
 import { chatModelsOnly, voiceModelsOnly } from './utils/models.js';
 import { startPcmCapture, pcmToBase64, pcmToWavBase64 } from './utils/audio.js';
 import { findEventByTitle, eventEditCommand } from './utils/events.js';
+import { pickInstalledWidgets } from './utils/installModules.js';
 import { getLanguage, setLanguage, t } from './i18n/index.js';
 import {
   pad, fmtTime, speakTime, norm, load, save, findApp,
@@ -93,6 +94,10 @@ export default function App() {
   // ── Widgets ──
   const [widgets, setWidgets] = useState(() =>
     load('widgets', DEFAULT_WIDGETS).filter(id => id !== 'ajustes'));
+  // Hasta comprobar la selección del instalador no se guarda nada: guardar
+  // widgets=[] al montar hacía creer que ya había módulos guardados y la
+  // selección del instalador se descartaba (la barra arrancaba vacía).
+  const [installChecked, setInstallChecked] = useState(false);
 
   // ── UI state ──
   const [panel, setPanel]     = useState(null);
@@ -224,12 +229,15 @@ export default function App() {
   useEffect(() => { invoke('list_apps').then(setAppsList).catch(() => setAppsList([])); }, []);
   useEffect(() => {
     invoke('get_installed_modules').then(ids => {
-      if (!Array.isArray(ids) || !ids.length) return;
-      if (localStorage.getItem('widgets') !== null || load('install_selection_done', false)) return;
-      const valid = ids.filter(id => MODULES[id]);
-      if (valid.length) setWidgets(valid);
-      save('install_selection_done', true);
-    }).catch(() => {});
+      const valid = pickInstalledWidgets(ids, Object.keys(MODULES), {
+        hasSavedWidgets: localStorage.getItem('widgets') !== null,
+        done: load('install_selection_done', false),
+      });
+      if (valid) {
+        setWidgets(valid);
+        save('install_selection_done', true);
+      }
+    }).catch(() => {}).finally(() => setInstallChecked(true));
   }, []);
   useEffect(() => { (async () => { try { if (!(await isPermissionGranted())) await requestPermission(); } catch {} })(); }, []);
   useEffect(() => { const h = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(h); }, []);
@@ -260,13 +268,14 @@ export default function App() {
   }, []);
   // ── Persist ──
   useEffect(() => {
+    if (!installChecked) return;
     setLanguage(lang);
     save('edge', edge); save('theme', theme); save('size', size);
     save('widgets', widgets); save('chat', chat.filter(m => !m.greeting)); save('tasks', tasks); save('notes', notes);
     save('compact_widgets', compact);
     save('alwaysOnTop', alwaysOnTop); save('autoHide', autoHide); save('monitorIndex', monitorIndex);
     save('meetingMode', meetingMode); save('systemAlerts', systemAlerts); save('quietHours', quiet); save('pomodoro', pomo);
-  }, [edge, theme, size, lang, widgets, chat, tasks, notes, alwaysOnTop, autoHide, meetingMode, systemAlerts, quiet, pomo, monitorIndex, compact]);
+  }, [edge, theme, size, lang, widgets, chat, tasks, notes, alwaysOnTop, autoHide, meetingMode, systemAlerts, quiet, pomo, monitorIndex, compact, installChecked]);
 
   // ── Datos compartidos con Wen (fuente única en Rust) ──
   // Al arrancar se mezcla una sola vez lo que hubiera en localStorage con los

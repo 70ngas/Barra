@@ -2,7 +2,7 @@
 !include nsDialogs.nsh
 
 !define MUI_WELCOMEPAGE_TITLE "Bienvenido a Barra"
-!define MUI_WELCOMEPAGE_TEXT "Este instalador añadirá Barra, un dock flotante para Windows 10 y 11 con módulos en vivo: asistente con IA y voz, música SMTC, sistema (CPU/RAM/GPU), eventos, tareas, clima, enfoque Pomodoro y más.$\r$\n$\r$\nEn las siguientes pantallas verás una vista previa y podrás elegir qué módulos activar."
+!define MUI_WELCOMEPAGE_TEXT "Este instalador añadirá Barra, un dock flotante para Windows 10 y 11 con módulos en vivo: asistente, música, sistema, eventos, tareas, notas y más.$\r$\n$\r$\nEn las siguientes pantallas verás una vista previa y podrás elegir qué módulos activar."
 !define MUI_FINISHPAGE_TITLE "Barra está lista"
 !define MUI_FINISHPAGE_TEXT "La instalación se ha completado con tus módulos seleccionados. Puedes cambiar los módulos o la configuración en cualquier momento desde la barra."
 
@@ -147,19 +147,22 @@ Function SelectModulesPage
   Pop $BtnPresetMin
   ${NSD_OnClick} $BtnPresetMin OnPresetMinimal
 
-  ${NSD_CreateCheckbox} 0 26u 48% 10u "Asistente IA y voz"
+  ; Nombres y orden iguales que en la app (MODULES en src/modules.js):
+  ; asistente, musica, sistema, agenda, tareas, notas, calendario,
+  ; buscador, clima, pomodoro, github, limites.
+  ${NSD_CreateCheckbox} 0 26u 48% 10u "Asistente"
   Pop $CbAsistente
   ${NSD_Check} $CbAsistente
 
-  ${NSD_CreateCheckbox} 52% 26u 48% 10u "Música (SMTC)"
+  ${NSD_CreateCheckbox} 52% 26u 48% 10u "Música"
   Pop $CbMusica
   ${NSD_Check} $CbMusica
 
-  ${NSD_CreateCheckbox} 0 38u 48% 10u "Sistema (CPU/RAM/GPU)"
+  ${NSD_CreateCheckbox} 0 38u 48% 10u "Sistema"
   Pop $CbSistema
   ${NSD_Check} $CbSistema
 
-  ${NSD_CreateCheckbox} 52% 38u 48% 10u "Eventos y Agenda"
+  ${NSD_CreateCheckbox} 52% 38u 48% 10u "Eventos"
   Pop $CbAgenda
   ${NSD_Check} $CbAgenda
 
@@ -167,26 +170,26 @@ Function SelectModulesPage
   Pop $CbTareas
   ${NSD_Check} $CbTareas
 
-  ${NSD_CreateCheckbox} 52% 50u 48% 10u "Clima en vivo"
+  ${NSD_CreateCheckbox} 52% 50u 48% 10u "Notas"
+  Pop $CbNotas
+
+  ${NSD_CreateCheckbox} 0 62u 48% 10u "Calendario"
+  Pop $CbCalendario
+
+  ${NSD_CreateCheckbox} 52% 62u 48% 10u "Buscador"
+  Pop $CbBuscador
+
+  ${NSD_CreateCheckbox} 0 74u 48% 10u "Clima"
   Pop $CbClima
   ${NSD_Check} $CbClima
 
-  ${NSD_CreateCheckbox} 0 62u 48% 10u "Notas rápidas"
-  Pop $CbNotas
-
-  ${NSD_CreateCheckbox} 52% 62u 48% 10u "Calendario mensual"
-  Pop $CbCalendario
-
-  ${NSD_CreateCheckbox} 0 74u 48% 10u "Buscador de apps"
-  Pop $CbBuscador
-
-  ${NSD_CreateCheckbox} 52% 74u 48% 10u "Enfoque / Pomodoro"
+  ${NSD_CreateCheckbox} 52% 74u 48% 10u "Enfoque"
   Pop $CbEnfoque
 
-  ${NSD_CreateCheckbox} 0 86u 48% 10u "Actividad de GitHub"
+  ${NSD_CreateCheckbox} 0 86u 48% 10u "GitHub"
   Pop $CbGithub
 
-  ${NSD_CreateCheckbox} 52% 86u 48% 10u "Cuotas de IA"
+  ${NSD_CreateCheckbox} 52% 86u 48% 10u "Cuotas IA"
   Pop $CbLimites
 
   ${NSD_CreateHLine} 0 103u 100% 1u ""
