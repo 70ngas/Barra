@@ -162,9 +162,12 @@ export default function App() {
     showToast(tr(`Barra ${updater.version} disponible: pulsa la flecha para actualizar`, `Barra ${updater.version} available: click the arrow to update`));
   }, [updater.status, updater.version, showToast, tr]);
   const { queued, releaseQueued } = useProactive({ now, tasks, events: upcomingEvents, aiLimits, weather, quiet, lang });
+  // El panel Eventos lista solo eventos (y la cuota IA): las tareas con
+  // fecha viven en Tareas. Mezclarlas aqui las duplicaba y contradecia el
+  // aviso «No hay próximos eventos».
   const agendaItems = useMemo(
-    () => buildAgendaItems({ now, events: upcomingEvents, tasks, aiLimits, lang }),
-    [now, upcomingEvents, tasks, aiLimits, lang]
+    () => buildAgendaItems({ now, events: upcomingEvents, aiLimits, lang }),
+    [now, upcomingEvents, aiLimits, lang]
   );
   const { profiles, saveProfile, applyProfile, resetProfile } = useProfiles(widgets, setWidgets, lang);
   const { memory, setName, remember, greeting } = useAssistantMemory(lang);
