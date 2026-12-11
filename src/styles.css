@@ -150,6 +150,18 @@ body {
   box-shadow: var(--shadow-panel);
   animation: bubble-in 0.18s ease-out;
 }
+.speaking-bubble.has-error { border-color: rgba(251, 191, 36, 0.55); }
+/* La frase de error la dice Wen aquí dentro, no en un toast del sistema */
+.bubble-frase {
+  font-size: 12.5px;
+  line-height: 1.3;
+  max-width: 170px;
+  padding-right: 4px;
+  color: var(--text);
+  opacity: 0.92;
+}
+.wen-avatar.estado-error .wen-fondo { fill: rgba(251, 191, 36, 0.14); }
+
 .app[data-edge="bottom"] .speaking-bubble { bottom: calc(100% + 10px); }
 .app[data-edge="top"] .speaking-bubble { top: calc(100% + 10px); }
 @keyframes bubble-in {
@@ -157,7 +169,67 @@ body {
   to { opacity: 1; transform: none; }
 }
 
-.wen-avatar { overflow: visible; animation: wen-flotar 4.5s ease-in-out infinite; }
+.wen-avatar {
+  overflow: visible;
+  transform-box: view-box;
+  animation: wen-flotar 4.5s ease-in-out infinite;
+}
+.wen-avatar:not(.talking) .wen-boca { animation: none; }
+.wen-avatar.estado-pensando .wen-boca,
+.wen-avatar.estado-error .wen-boca { animation: none; }
+/* Estado por estado: el dibujo no cambia, lo cambia lo que hace cada parte */
+.wen-avatar.estado-reposo .wen-ondas,
+.wen-avatar.estado-reposo .wen-punto,
+.wen-avatar.estado-reposo .wen-lazos { display: none; }
+.wen-avatar.estado-reposo .wen-boca { transform: scaleY(0.55); }
+.wen-avatar.estado-reposo .wen-fondo { display: none; }
+
+/* Puntos y anillos al escuchar (las ondas salen; aquí el aire reacciona) */
+.wen-avatar.estado-escuchando .wen-onda { animation: wen-entra 0.9s ease-in-out infinite alternate; }
+.wen-avatar.estado-pensando .wen-ondas { display: none; }
+
+.wen-avatar.estado-pensando .wen-punto { display: block; }
+.wen-avatar.estado-pensando .wen-punto { animation: wen-punto 1.2s ease-in-out infinite; }
+.wen-avatar.estado-pensando .wen-punto-2 { animation-delay: 0.2s; }
+.wen-avatar.estado-pensando .wen-punto-3 { animation-delay: 0.4s; }
+
+/* Cara de «uy»: aura ámbar que pulsa una vez y se apaga, cejas en V suave
+   y boca pequeña torcida. */
+.wen-avatar.estado-error .wen-fondo { display: block; fill: rgba(251, 191, 36, 0.12); stroke: #fbbf24; }
+.wen-avatar.estado-error .wen-aura { stroke: #fbbf24; animation: wen-error-pulso 1.6s ease-in-out 1 both; }
+.wen-avatar.estado-error .wen-onda,
+.wen-avatar.estado-error .wen-punto { display: none; }
+.wen-avatar.estado-error .wen-boca { transform: scaleY(0.8) scaleX(1.15) rotate(8deg); }
+.wen-avatar.estado-error .wen-ceja { transform-box: fill-box; transform-origin: center; }
+.wen-avatar.estado-error .wen-ceja:first-child { transform: rotate(-8deg); }
+.wen-avatar.estado-error .wen-ceja:last-child { transform: rotate(8deg); }
+
+/* La burbuja con fondo propio (cristal esmerilado) */
+.wen-fondo {
+  fill: rgba(15, 23, 42, 0.55);
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 1;
+  backdrop-filter: blur(12px);
+}
+.wen-avatar.estado-hablando .wen-fondo,
+.wen-avatar.estado-escuchando .wen-fondo { display: block; }
+
+.wen-punto {
+  fill: var(--accent);
+  opacity: 0.25;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wen-lazo-arco {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+@keyframes wen-entra { from { opacity: 0.15; } to { opacity: 0.95; } }
+@keyframes wen-punto { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+@keyframes wen-error-pulso { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.7; } }
 .wen-aura {
   fill: none;
   stroke: var(--accent);
@@ -166,6 +238,14 @@ body {
   transform-box: fill-box;
   transform-origin: center;
   animation: wen-aura 2s ease-in-out infinite;
+}
+/* Al escuchar el aura sigue tu voz: crece y brilla con el nivel del micro
+   (0–1, suavizado en WenAvatar). Habla más fuerte, el aura respira más. */
+.wen-avatar.estado-escuchando .wen-aura {
+  animation: none;
+  transform: scale(calc(1 + var(--nivel, 0.12) * 0.45));
+  opacity: calc(0.25 + var(--nivel, 0.12) * 0.65);
+  stroke-width: calc(1 + var(--nivel, 0.12) * 1.6);
 }
 .wen-pelo { fill: #2a1c2e; }
 .wen-luz { fill: #4a3050; opacity: 0.75; }
@@ -200,7 +280,9 @@ body {
   transform-origin: center;
   animation: wen-habla 0.42s ease-in-out infinite alternate;
 }
-.wen-avatar:not(.talking) .wen-boca { animation: none; }
+.wen-avatar:not(.talking) .wen-boca,
+.wen-avatar.estado-pensando .wen-boca,
+.wen-avatar.estado-error .wen-boca { animation: none; }
 @keyframes wen-flotar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes wen-aura { 0%, 100% { transform: scale(1); opacity: 0.2; } 50% { transform: scale(1.06); opacity: 0.55; } }
 @keyframes wen-ceja { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
@@ -575,6 +657,25 @@ h3 {
   margin-bottom: 14px;
 }
 
+.settings-section {
+  margin: 16px 0 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+}
+
+.settings-section:first-of-type {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: none;
+}
+
+.sec-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
 .voice-bars {
   display: inline-flex;
   align-items: flex-end;
@@ -733,10 +834,13 @@ h3 {
   .face-aura, .face.mood-talking .face-tilt, .face.mood-talking .face-brow, .voice-bars i {
     animation: none !important;
   }
-  .wen-avatar, .wen-aura, .wen-cejas, .wen-ojo, .wen-onda, .wen-boca {
+  .wen-avatar, .wen-aura, .wen-cejas, .wen-ojo, .wen-onda, .wen-boca,
+  .wen-punto, .wen-lazo-arco {
     animation: none !important;
   }
   .wen-aura { opacity: 0.45; }
+  /* Sin seguimiento del micro: aura quieta aunque el estado sea escuchando */
+  .wen-avatar.estado-escuchando .wen-aura { transform: none; opacity: 0.45; stroke-width: 1; }
   .face.mood-talking .face-aura { opacity: 0.4; }
   .face-eye { transition: none; }
   .face-tilt { transition: none; }

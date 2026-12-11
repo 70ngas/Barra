@@ -1,17 +1,76 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { getMicLevel } from '../utils/helpers.js';
 
-/** Retrato flotante de Wen. Se muestra solo mientras está hablando. */
-export default function WenAvatar({ size = 72, talking = true }) {
+export const WEN_STATES = ['reposo', 'escuchando', 'pensando', 'hablando', 'error'];
+
+const VOICE_LABELS = {
+  es: {
+    reposo: 'Wen en reposo',
+    escuchando: 'Wen escuchando',
+    pensando: 'Wen pensando',
+    hablando: 'Wen hablando',
+    error: 'Wen tiene un problema'
+  },
+  en: {
+    reposo: 'Wen idle',
+    escuchando: 'Wen listening',
+    pensando: 'Wen thinking',
+    hablando: 'Wen speaking',
+    error: 'Wen has a problem'
+  }
+};
+
+const isState = v => WEN_STATES.includes(v);
+
+/**
+ * Retrato de Wen. Recibe `estado` (reposo | escuchando | pensando | hablando |
+ * error) y `lang`; los estados con animación lo dicen las clases `.wen-*`,
+ * así el CSS controla el dibujo y no hay que tocar la lógica de voz.
+ */
+export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', label }) {
+  const safeState = isState(estado) ? estado : 'reposo';
+  const text = label || (VOICE_LABELS[lang] || VOICE_LABELS.es)[safeState];
+  const talking = safeState === 'hablando';
+  const auraRef = useRef(null);
+
+  // Aura vivo al escuchar: el nivel real del micro lo infla. Media móvil con
+  // ataque rápido al subir y caída lenta al bajar, con un respiro mínimo,
+  // para que no tiemble ni se muera en silencio. Escribe la variable --nivel
+  // y el CSS la consume; así no peleamos con la animación ni re-renderizamos.
+  useEffect(() => {
+    if (safeState !== 'escuchando') return;
+    const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || !auraRef.current) return;
+    let raf = 0;
+    let nivel = 0.12;
+    let last = performance.now();
+    const tick = now => {
+      const dt = Math.min(120, now - last);
+      last = now;
+      const objetivo = Math.min(1, getMicLevel());
+      const k = 1 - Math.exp(-dt / (objetivo > nivel ? 55 : 320));
+      nivel += (objetivo - nivel) * k;
+      auraRef.current?.style.setProperty('--nivel', (0.12 + nivel * 0.88).toFixed(3));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      auraRef.current?.style.setProperty('--nivel', '0.12');
+    };
+  }, [safeState]);
+
   return (
     <svg
-      className={'wen-avatar' + (talking ? ' talking' : '')}
+      className={'wen-avatar estado-' + safeState + (talking ? ' talking' : '')}
       width={size}
       height={size}
       viewBox="0 0 120 120"
       role="img"
-      aria-label="Wen"
+      aria-label={text}
+      data-state={safeState}
     >
-      <circle className="wen-aura" cx="60" cy="58" r="52" />
+      <circle ref={auraRef} className="wen-aura" cx="60" cy="58" r="52" />
       <path className="wen-cuerpo" d="M10 120 Q14 94 42 88 L78 88 Q106 94 110 120 Z" />
       <path className="wen-cuello" d="M50 78 L70 78 L70 94 Q60 100 50 94 Z" />
       <path className="wen-collar" d="M47 90 Q60 102 73 90" />
@@ -50,6 +109,14 @@ export default function WenAvatar({ size = 72, talking = true }) {
         <path className="wen-onda" d="M90 68 Q96 73 90 78" />
       </g>
       <ellipse className="wen-boca" cx="60" cy="73" rx="5" ry="3" />
+      <rect className="wen-fondo" x="10" y="34" width="100" height="80" rx="18" />
+      <circle className="wen-punto" cx="44" cy="46" r="2.2" />
+      <circle className="wen-punto wen-punto-2" cx="60" cy="46" r="2.2" />
+      <circle className="wen-punto wen-punto-3" cx="76" cy="46" r="2.2" />
+      <g className="wen-lazos">
+        <path className="wen-lazo-arco" d="M18 60 Q12 66 18 72" />
+        <path className="wen-lazo-arco" d="M102 60 Q108 66 102 72" />
+      </g>
     </svg>
   );
 }

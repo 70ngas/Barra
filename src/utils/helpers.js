@@ -135,6 +135,14 @@ function emitSpeech(on, gen = speechGen) {
   speechListeners.forEach(fn => { try { fn(on); } catch {} });
 }
 
+/** Barge-in: corta la voz en curso al instante. Pausa el audio que suena en la
+ *  app, cancela la voz del navegador y avisa de que Wen ya no habla. */
+export function stopSpeech() {
+  if (voiceAudio) { try { voiceAudio.pause(); } catch {} }
+  try { window.speechSynthesis?.cancel(); } catch {}
+  emitSpeech(false);
+}
+
 /* Nivel del micrófono mientras Wen escucha (0–1). */
 let micCtx = null;
 let micAnalyser = null;
