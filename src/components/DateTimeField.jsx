@@ -77,19 +77,6 @@ export default function DateTimeField({ value, onChange, lang, showTime = true }
           <CalendarDays size={13} aria-hidden="true" />
           <span>{text}</span>
         </button>
-        {showTime && (
-          <span className="dt-time-group">
-            <select className="dt-time" aria-label={en ? 'Hour' : 'Hora'} value={hour}
-              onChange={e => { const h = +e.target.value; setHour(h); emit(selected, h, minute); }}>
-              {Array.from({ length: 24 }, (_, i) => <option key={i} value={i}>{pad(i)}</option>)}
-            </select>
-            <span className="dt-colon" aria-hidden="true">:</span>
-            <select className="dt-time" aria-label={en ? 'Minute' : 'Minuto'} value={minute}
-              onChange={e => { const m = +e.target.value; setMinute(m); emit(selected, hour, m); }}>
-              {minutes.map(m => <option key={m} value={m}>{pad(m)}</option>)}
-            </select>
-          </span>
-        )}
         {value && (
           <button type="button" className="dt-clear" aria-label={en ? 'Clear date' : 'Borrar fecha'}
             onClick={() => { onChange(''); setOpen(false); }}>
@@ -127,6 +114,22 @@ export default function DateTimeField({ value, onChange, lang, showTime = true }
               );
             })}
           </div>
+          {showTime && (
+            <div className="dt-cal-time">
+              <span>{en ? 'Time' : 'Hora'}</span>
+              <span className="dt-time-group">
+                <select className="dt-time" aria-label={en ? 'Hour' : 'Hora'} value={hour}
+                  onChange={e => { const h = +e.target.value; setHour(h); emit(selected, h, minute); }}>
+                  {Array.from({ length: 24 }, (_, i) => <option key={i} value={i}>{pad(i)}</option>)}
+                </select>
+                <span className="dt-colon" aria-hidden="true">:</span>
+                <select className="dt-time" aria-label={en ? 'Minute' : 'Minuto'} value={minute}
+                  onChange={e => { const m = +e.target.value; setMinute(m); emit(selected, hour, m); }}>
+                  {minutes.map(m => <option key={m} value={m}>{pad(m)}</option>)}
+                </select>
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>
