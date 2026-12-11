@@ -1623,6 +1623,56 @@ a:focus-visible {
   color: var(--muted);
 }
 
+/* Hora y minuto como un solo campo, no dos botones sueltos. */
+.dt-time-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  border: 1px solid var(--border-highlight);
+  border-radius: 11px;
+  background: var(--input-bg);
+  padding: 0 5px;
+  flex-shrink: 0;
+}
+
+.dt-time-group select {
+  border: 0;
+  background: transparent;
+  padding: 8px 1px;
+  margin-bottom: 0;
+  border-radius: 6px;
+}
+
+.dt-time-group select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+/* Fila final del formulario de eventos: tipo a la izquierda, Agendar a la
+   derecha, sin hueco muerto. */
+.event-form-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.event-kind {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.event-kind select {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
 .dt-clear {
   border: 0;
   background: transparent;

@@ -3,11 +3,12 @@ import { CalendarClock, Trash2 } from 'lucide-react';
 import { eventInfo } from '../../utils/helpers';
 import DateTimeField from '../DateTimeField.jsx';
 
+// Tipo de fecha: solo es la etiqueta que luego se ve en la lista. La cuota
+// IA no se ofrece aqui porque es un aviso interno, no una fecha del usuario.
 const KINDS = [
   ['evento', 'Evento', 'Event'],
   ['renovacion', 'Renovación', 'Renewal'],
-  ['pago', 'Pago', 'Payout'],
-  ['cuota', 'Cuota IA', 'AI limit']
+  ['pago', 'Pago', 'Payout']
 ];
 
 export default function AgendaPanel({
@@ -84,12 +85,15 @@ export default function AgendaPanel({
         }}
       />
       <DateTimeField value={start} onChange={setStart} lang={lang} />
-      <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-        <select value={kind} onChange={e => setKind(e.target.value)} aria-label={en ? 'Type of date' : 'Tipo de fecha'}>
-          {KINDS.map(([value, es, labelEn]) => (
-            <option key={value} value={value}>{en ? labelEn : es}</option>
-          ))}
-        </select>
+      <div className="event-form-row">
+        <label className="event-kind">
+          <span>{en ? 'Type' : 'Tipo'}</span>
+          <select value={kind} onChange={e => setKind(e.target.value)} aria-label={en ? 'Type of date' : 'Tipo de fecha'}>
+            {KINDS.map(([value, es, labelEn]) => (
+              <option key={value} value={value}>{en ? labelEn : es}</option>
+            ))}
+          </select>
+        </label>
         <button className="btn" onClick={add}>
           {en ? 'Schedule' : 'Agendar'}
         </button>
