@@ -28,3 +28,6 @@ arrancar.bat
 .idea/
 .DS_Store
 Thumbs.db
+
+# Instaladores copiados a la raíz para encontrarlos fácil
+/Barra_*-setup.exe
