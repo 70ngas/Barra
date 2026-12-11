@@ -650,14 +650,19 @@ export default function App() {
   }, [panel, greeting, nextEvent, tasks]);
 
   // ── Close panel on outside click (nunca mientras hay un modal abierto) ──
+  // En captura: el manejador de React puede desmontar el botón pulsado
+  // (elegir un día cierra el calendario; borrar desmonta su fila) antes de
+  // que un listener en burbuja vea el clic, y al no tener ya ancestros se
+  // tomaba por un clic fuera y cerraba el panel. En captura el objetivo
+  // aún está en el árbol y se reconoce como clic interior.
   useEffect(() => {
     const h = e => {
       if (!panel || settings || picker) return;
       if (e.target.closest('.panel') || e.target.closest('.dock') || e.target.closest('.overlay')) return;
       setPanel(null);
     };
-    document.addEventListener('click', h);
-    return () => document.removeEventListener('click', h);
+    document.addEventListener('click', h, true);
+    return () => document.removeEventListener('click', h, true);
   }, [panel, settings, picker]);
 
   // ── Atajos: Ctrl+1…9 abre el módulo N, Ctrl+0/Esc cierra, Ctrl+←/→ mueve ──
