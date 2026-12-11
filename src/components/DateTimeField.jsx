@@ -31,7 +31,7 @@ export function TimeSelects({ value, onChange, lang }) {
  * Campo de fecha y hora localizado por la app (no por Windows): botón con la
  * fecha elegida, calendario desplegable y hora/minuto en desplegables.
  */
-export default function DateTimeField({ value, onChange, lang, showTime = true }) {
+export default function DateTimeField({ value, onChange, lang, showTime = true, onOpenChange }) {
   const en = lang === 'en';
   const locale = en ? 'en-GB' : 'es-ES';
   const parsed = value ? new Date(value) : null;
@@ -46,6 +46,8 @@ export default function DateTimeField({ value, onChange, lang, showTime = true }
     setHour(selected.getHours());
     setMinute(selected.getMinutes());
   }, [value]);
+
+  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
 
   const emit = (date, h, m) => {
     const d = date ? new Date(date) : new Date();

@@ -18,6 +18,7 @@ export default function AgendaPanel({
   const [title, setTitle] = useState('');
   const [start, setStart] = useState('');
   const [kind, setKind] = useState('evento');
+  const [calOpen, setCalOpen] = useState(false);
   const next = upcomingEvents[0];
   const e = eventInfo(now, next);
 
@@ -86,7 +87,10 @@ export default function AgendaPanel({
       />
       {/* La hora va dentro del desplegable de fecha y hora; Tipo queda en
           su propia fila debajo, fuera del calendario. */}
-      <DateTimeField value={start} onChange={setStart} lang={lang} />
+      <DateTimeField value={start} onChange={setStart} lang={lang} onOpenChange={setCalOpen} />
+      {/* Con el calendario abierto su fila se oculta: dentro del desplegable
+          solo van fecha y hora; Tipo vive fuera, en esta fila. */}
+      {!calOpen && (
       <div className="event-form-row">
         <label className="event-kind">
           <span>{en ? 'Type' : 'Tipo'}</span>
@@ -100,6 +104,7 @@ export default function AgendaPanel({
           {en ? 'Schedule' : 'Agendar'}
         </button>
       </div>
+      )}
     </>
   );
 }
