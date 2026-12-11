@@ -34,117 +34,114 @@ export default function AjustesForm({
       <h2><Settings size={18} color="var(--accent)" /> {L('settingsTitle')}</h2>
       <div className="sub">{en ? 'Behavior, appearance and services' : 'Comportamiento, apariencia y servicios'}</div>
 
-      <p><strong>{L('language')}</strong></p>
-      <select aria-label={L('language')} value={lang} onChange={e => setLang(e.target.value)}>
-        {LANGS.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
-      </select>
+      <section className="settings-section">
+        <h3 className="sec-title">{L('secBarra')}</h3>
+        <p><strong>{L('language')}</strong></p>
+        <select aria-label={L('language')} value={lang} onChange={e => setLang(e.target.value)}>
+          {LANGS.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
+        </select>
+        <p><strong>{L('position')}</strong></p>
+        <div className="grid">
+          <button aria-pressed={edge === 'top'} className={'opt ' + (edge === 'top' ? 'sel' : '')} onClick={() => setEdge('top')}>{L('top')}</button>
+          <button aria-pressed={edge === 'bottom'} className={'opt ' + (edge === 'bottom' ? 'sel' : '')} onClick={() => setEdge('bottom')}>{L('bottom')}</button>
+        </div>
+          <p><strong>{L('size')}</strong></p>
+        <div className="grid">
+          {[['s', L('small')], ['m', L('medium')], ['l', L('large')]].map(([v, label]) => (
+            <button key={v} aria-pressed={size === v} className={'opt ' + (size === v ? 'sel' : '')} onClick={() => setSize(v)}>{label}</button>
+          ))}
+        </div>
+        <p><strong>{L('theme')}</strong></p>
+        <div className="grid">
+          <button aria-pressed={theme === 'dark'} className={'opt ' + (theme === 'dark' ? 'sel' : '')} onClick={() => setTheme('dark')}>{L('dark')}</button>
+          <button aria-pressed={theme === 'light'} className={'opt ' + (theme === 'light' ? 'sel' : '')} onClick={() => setTheme('light')}>{L('light')}</button>
+          <button aria-pressed={theme === 'system'} className={'opt ' + (theme === 'system' ? 'sel' : '')} onClick={() => setTheme('system')}>{L('system')}</button>
+        </div>
+        <p><strong>{en ? 'Window behavior' : 'Comportamiento de la ventana'}</strong></p>
+        <div className="grid">
+          <button aria-pressed={alwaysOnTop} className={'opt ' + (alwaysOnTop ? 'sel' : '')} onClick={() => setAlwaysOnTop(v => !v)}>
+            <span aria-hidden="true">{alwaysOnTop ? '📌 ' : ''}</span>{en ? 'Always on top' : 'Siempre visible'}
+          </button>
+          <button aria-pressed={autoHide} className={'opt ' + (autoHide ? 'sel' : '')} onClick={() => setAutoHide(v => !v)}>
+            <span aria-hidden="true">{autoHide ? '👁 ' : ''}</span>{en ? 'Auto-hide' : 'Auto-ocultar'}
+          </button>
+        </div>
+        <p><strong>{L('monitor')}</strong></p>
+        <select aria-label={L('monitor')} value={monitorIndex} onChange={e => setMonitorIndex(Number(e.target.value))}>
+          <option value={-1}>{L('autoMonitor')}</option>
+          {(monitors || []).map(m => <option key={m.id} value={m.id}>{m.name}{m.primary ? ` (${L('primary')})` : ''} · {m.width}×{m.height}</option>)}
+        </select>
+        <p><strong>{en ? 'Dock profiles' : 'Perfiles de la barra'}</strong></p>
+        <div className="grid">
+          {(profiles || []).map(p => (
+            <button key={p.id} className="opt" onClick={() => applyProfile(p.id)}>{profileLabel(p)}</button>
+          ))}
+        </div>
+        <div className="foot">
+          <button onClick={() => saveProfile('actual', en ? 'Current' : 'Actual')}>{en ? 'Save current' : 'Guardar actual'}</button>
+          <button onClick={resetProfile}>{en ? 'Reset' : 'Restablecer'}</button>
+        </div>
+        <p><strong>{L('start')}</strong></p>
+        <div className="grid">
+          <button aria-pressed={autostart} className={'opt ' + (autostart ? 'sel' : '')} onClick={() => setAutostart(v => !v)}>
+            <span aria-hidden="true">{autostart ? '✓ ' : ''}</span>{L('startWithWindows')}
+          </button>
+        </div>
+        <p><strong>{L('shortcuts')}</strong></p>
+        <div className="aihint">{L('shortcutsHint')}</div>
+        <p><strong>{L('automations')}</strong></p>
+        <div className="grid">
+          <button aria-pressed={meetingMode} className={'opt ' + (meetingMode ? 'sel' : '')} onClick={() => setMeetingMode(v => !v)}>
+            <span aria-hidden="true">{meetingMode ? '✓ ' : ''}</span>{L('meetingMode')}
+          </button>
+          <button aria-pressed={systemAlerts} className={'opt ' + (systemAlerts ? 'sel' : '')} onClick={() => setSystemAlerts(v => !v)}>
+            <span aria-hidden="true">{systemAlerts ? '✓ ' : ''}</span>{L('systemAlerts')}
+          </button>
+        </div>
+        <div className="aihint">
+          {en
+            ? 'Meeting mode pauses music 5 min before an event. Proactive reminders and system alerts keep the bar aware.'
+            : 'Modo Reunión pausa la música 5 min antes de un evento. Los recordatorios proactivos y la alerta de sistema mantienen la barra atenta.'}
+        </div>
+        <p><strong>{en ? 'Quiet hours' : 'Horas de silencio'}</strong></p>
+        <div className="grid">
+          <button aria-pressed={!!quiet.enabled} className={'opt ' + (quiet.enabled ? 'sel' : '')} onClick={() => setQuiet(q => ({ ...q, enabled: !q.enabled }))}>
+            <span aria-hidden="true">{quiet.enabled ? '🌙 ' : ''}</span>{en ? 'Quiet hours on' : 'Silencio activo'}
+          </button>
+        </div>
+        <div className="aihint">
+          {en ? 'Alerts wait in a queue until the period ends, or until you open them.' : 'Los avisos esperan en cola hasta que termina la franja o hasta que los abres.'}
+        </div>
+        <div className="quiet-times">
+          <label>{en ? 'From' : 'Desde'}
+            <TimeSelects value={quiet.start} onChange={v => setQuiet(q => ({ ...q, start: v }))} lang={lang} />
+          </label>
+          <label>{en ? 'To' : 'Hasta'}
+            <TimeSelects value={quiet.end} onChange={v => setQuiet(q => ({ ...q, end: v }))} lang={lang} />
+          </label>
+        </div>
+      </section>
 
-      <p><strong>{L('position')}</strong></p>
-      <div className="grid">
-        <button aria-pressed={edge === 'top'} className={'opt ' + (edge === 'top' ? 'sel' : '')} onClick={() => setEdge('top')}>{L('top')}</button>
-        <button aria-pressed={edge === 'bottom'} className={'opt ' + (edge === 'bottom' ? 'sel' : '')} onClick={() => setEdge('bottom')}>{L('bottom')}</button>
-      </div>
+      <section className="settings-section">
+        <h3 className="sec-title">{L('secDatos')}</h3>
+        <p><strong>{L('services')}</strong></p>
+        <div className="aihint">
+          {en ? 'City for weather and GitHub user for public activity' : 'Ciudad para el clima y usuario para actividad pública de GitHub'}
+        </div>
+        <input type="text" placeholder={en ? 'City' : 'Ciudad'} aria-label={en ? 'City' : 'Ciudad'} value={weatherCity} onChange={e => setWeatherCity(e.target.value)} />
+        <input type="text" placeholder={en ? 'GitHub username' : 'Usuario de GitHub'} aria-label={en ? 'GitHub username' : 'Usuario de GitHub'} value={githubUser} onChange={e => setGithubUser(e.target.value)} />
+        <p><strong>{en ? 'Calendar (iCal)' : 'Calendario (iCal)'}</strong></p>
+        <div className="aihint">
+          {calConfig.ics_url ? L('icsConfigured') : L('icsMissing')}
+          <br />Google Calendar → ⚙ → {en ? 'calendar settings → Secret iCal address' : 'Ajustes de tu calendario → Dirección secreta en formato iCal'}
+        </div>
+        <input type="text" placeholder={en ? 'iCal URL' : 'URL iCal'} aria-label={en ? 'iCal URL' : 'URL iCal'} value={calConfig.ics_url} onChange={e => setCalConfig(c => ({ ...c, ics_url: e.target.value }))} />
+        <div className="foot"><button onClick={onSaveCal}>{L('saveIcs')}</button></div>
+      </section>
 
-      <p><strong>{L('size')}</strong></p>
-      <div className="grid">
-        {[['s', L('small')], ['m', L('medium')], ['l', L('large')]].map(([v, label]) => (
-          <button key={v} aria-pressed={size === v} className={'opt ' + (size === v ? 'sel' : '')} onClick={() => setSize(v)}>{label}</button>
-        ))}
-      </div>
-
-      <p><strong>{L('theme')}</strong></p>
-      <div className="grid">
-        <button aria-pressed={theme === 'dark'} className={'opt ' + (theme === 'dark' ? 'sel' : '')} onClick={() => setTheme('dark')}>{L('dark')}</button>
-        <button aria-pressed={theme === 'light'} className={'opt ' + (theme === 'light' ? 'sel' : '')} onClick={() => setTheme('light')}>{L('light')}</button>
-        <button aria-pressed={theme === 'system'} className={'opt ' + (theme === 'system' ? 'sel' : '')} onClick={() => setTheme('system')}>{L('system')}</button>
-      </div>
-
-      <p><strong>{en ? 'Window behavior' : 'Comportamiento de la ventana'}</strong></p>
-      <div className="grid">
-        <button aria-pressed={alwaysOnTop} className={'opt ' + (alwaysOnTop ? 'sel' : '')} onClick={() => setAlwaysOnTop(v => !v)}>
-          <span aria-hidden="true">{alwaysOnTop ? '📌 ' : ''}</span>{en ? 'Always on top' : 'Siempre visible'}
-        </button>
-        <button aria-pressed={autoHide} className={'opt ' + (autoHide ? 'sel' : '')} onClick={() => setAutoHide(v => !v)}>
-          <span aria-hidden="true">{autoHide ? '👁 ' : ''}</span>{en ? 'Auto-hide' : 'Auto-ocultar'}
-        </button>
-      </div>
-
-      <p><strong>{L('monitor')}</strong></p>
-      <select aria-label={L('monitor')} value={monitorIndex} onChange={e => setMonitorIndex(Number(e.target.value))}>
-        <option value={-1}>{L('autoMonitor')}</option>
-        {(monitors || []).map(m => <option key={m.id} value={m.id}>{m.name}{m.primary ? ` (${L('primary')})` : ''} · {m.width}×{m.height}</option>)}
-      </select>
-
-      <p><strong>{en ? 'Dock profiles' : 'Perfiles de la barra'}</strong></p>
-      <div className="grid">
-        {(profiles || []).map(p => (
-          <button key={p.id} className="opt" onClick={() => applyProfile(p.id)}>{profileLabel(p)}</button>
-        ))}
-      </div>
-      <div className="foot">
-        <button onClick={() => saveProfile('actual', en ? 'Current' : 'Actual')}>{en ? 'Save current' : 'Guardar actual'}</button>
-        <button onClick={resetProfile}>{en ? 'Reset' : 'Restablecer'}</button>
-      </div>
-
-      <p><strong>{L('start')}</strong></p>
-      <div className="grid">
-        <button aria-pressed={autostart} className={'opt ' + (autostart ? 'sel' : '')} onClick={() => setAutostart(v => !v)}>
-          <span aria-hidden="true">{autostart ? '✓ ' : ''}</span>{L('startWithWindows')}
-        </button>
-      </div>
-
-      <p><strong>{L('shortcuts')}</strong></p>
-      <div className="aihint">{L('shortcutsHint')}</div>
-
-      <p><strong>{L('automations')}</strong></p>
-      <div className="grid">
-        <button aria-pressed={meetingMode} className={'opt ' + (meetingMode ? 'sel' : '')} onClick={() => setMeetingMode(v => !v)}>
-          <span aria-hidden="true">{meetingMode ? '✓ ' : ''}</span>{L('meetingMode')}
-        </button>
-        <button aria-pressed={systemAlerts} className={'opt ' + (systemAlerts ? 'sel' : '')} onClick={() => setSystemAlerts(v => !v)}>
-          <span aria-hidden="true">{systemAlerts ? '✓ ' : ''}</span>{L('systemAlerts')}
-        </button>
-      </div>
-      <div className="aihint">
-        {en
-          ? 'Meeting mode pauses music 5 min before an event. Proactive reminders and system alerts keep the bar aware.'
-          : 'Modo Reunión pausa la música 5 min antes de un evento. Los recordatorios proactivos y la alerta de sistema mantienen la barra atenta.'}
-      </div>
-
-      <p><strong>{en ? 'Quiet hours' : 'Horas de silencio'}</strong></p>
-      <div className="grid">
-        <button aria-pressed={!!quiet.enabled} className={'opt ' + (quiet.enabled ? 'sel' : '')} onClick={() => setQuiet(q => ({ ...q, enabled: !q.enabled }))}>
-          <span aria-hidden="true">{quiet.enabled ? '🌙 ' : ''}</span>{en ? 'Quiet hours on' : 'Silencio activo'}
-        </button>
-      </div>
-      <div className="aihint">
-        {en ? 'Alerts wait in a queue until the period ends, or until you open them.' : 'Los avisos esperan en cola hasta que termina la franja o hasta que los abres.'}
-      </div>
-      <div className="quiet-times">
-        <label>{en ? 'From' : 'Desde'}
-          <TimeSelects value={quiet.start} onChange={v => setQuiet(q => ({ ...q, start: v }))} lang={lang} />
-        </label>
-        <label>{en ? 'To' : 'Hasta'}
-          <TimeSelects value={quiet.end} onChange={v => setQuiet(q => ({ ...q, end: v }))} lang={lang} />
-        </label>
-      </div>
-
-      <p><strong>{L('services')}</strong></p>
-      <div className="aihint">
-        {en ? 'City for weather and GitHub user for public activity' : 'Ciudad para el clima y usuario para actividad pública de GitHub'}
-      </div>
-      <input type="text" placeholder={en ? 'City' : 'Ciudad'} aria-label={en ? 'City' : 'Ciudad'} value={weatherCity} onChange={e => setWeatherCity(e.target.value)} />
-      <input type="text" placeholder={en ? 'GitHub username' : 'Usuario de GitHub'} aria-label={en ? 'GitHub username' : 'Usuario de GitHub'} value={githubUser} onChange={e => setGithubUser(e.target.value)} />
-
-      <p><strong>{en ? 'Calendar (iCal)' : 'Calendario (iCal)'}</strong></p>
-      <div className="aihint">
-        {calConfig.ics_url ? L('icsConfigured') : L('icsMissing')}
-        <br />Google Calendar → ⚙ → {en ? 'calendar settings → Secret iCal address' : 'Ajustes de tu calendario → Dirección secreta en formato iCal'}
-      </div>
-      <input type="text" placeholder={en ? 'iCal URL' : 'URL iCal'} aria-label={en ? 'iCal URL' : 'URL iCal'} value={calConfig.ics_url} onChange={e => setCalConfig(c => ({ ...c, ics_url: e.target.value }))} />
-      <div className="foot"><button onClick={onSaveCal}>{L('saveIcs')}</button></div>
-
-      <p><strong>{L('aiProvider')}</strong></p>
+      <section className="settings-section">
+        <h3 className="sec-title">{L('secCerebro')}</h3>
+        <p><strong>{L('aiProvider')}</strong></p>
       <div className="aihint">{L('aiHint')}</div>
       <input type="password" placeholder={L('apiKey')} aria-label={L('apiKey')} value={aiConfig.api_key} onChange={e => setAiConfig(c => ({ ...c, api_key: e.target.value }))} />
       <input type="text" placeholder={L('baseUrl')} aria-label={L('baseUrl')} value={aiConfig.base_url} onChange={e => setAiConfig(c => ({ ...c, base_url: e.target.value }))} />
@@ -161,9 +158,12 @@ export default function AjustesForm({
       <datalist id="ai-model-choices">
         {(aiModels || []).map(m => <option key={m} value={m} />)}
       </datalist>
-      <div className="foot"><button onClick={onSaveAi}>{L('saveAi')}</button></div>
+        <div className="foot"><button onClick={onSaveAi}>{L('saveAi')}</button></div>
+      </section>
 
-      <p><strong>{en ? 'Voice recognition (API or local)' : 'Reconocimiento de voz (API o local)'}</strong></p>
+      <section className="settings-section">
+        <h3 className="sec-title">{L('secVoz')}</h3>
+        <p><strong>{en ? 'Voice recognition (API or local)' : 'Reconocimiento de voz (API o local)'}</strong></p>
       <div className="aihint">{L('sttModels')} ({sttModels.length})</div>
       {sttModels.length === 0 && (
         <div className="aihint">
@@ -220,7 +220,6 @@ export default function AjustesForm({
       <div className="aihint">
         {en ? 'The model is released after each transcription so it does not stay in memory.' : 'El modelo se libera al terminar cada transcripción para no dejarla en memoria.'}
       </div>
-
       <p><strong>{en ? "Wen's voice (edge-tts & browser)" : 'La voz de Wen (edge-tts y navegador)'}</strong></p>
       <div className="aihint">
         {en ? 'Uses natural Edge voices locally and falls back to the browser voice if offline.' : 'Usa voces naturales de Edge y recurre a la voz del navegador como respaldo local.'}
@@ -248,8 +247,10 @@ export default function AjustesForm({
         <button type="button" onClick={onTestVoice}>{en ? 'Test voice' : 'Probar voz'}</button>
         <button type="button" onClick={onSaveAi}>{en ? 'Save AI & voice' : 'Guardar IA y voz'}</button>
       </div>
+      </section>
 
-      <p><strong>{en ? 'Updates' : 'Actualizaciones'}</strong></p>
+      <section className="settings-section">
+        <h3 className="sec-title">{L('secActualizaciones')}</h3>
       <div className="aihint" role="status" aria-live="polite">
         {en ? `Installed version ${updater.currentVersion || '—'}` : `Versión instalada ${updater.currentVersion || '—'}`}
         {updater.status === 'checking' && (en ? ' · checking…' : ' · comprobando…')}
@@ -273,6 +274,7 @@ export default function AjustesForm({
           <span aria-hidden="true">⚠ </span>{updater.error}
         </div>
       )}
+      </section>
     </>
   );
 }
