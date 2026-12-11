@@ -473,7 +473,7 @@ export default function App() {
     try {
       const { width, x, y: monitorY, bottom } = await getWindowDims();
       if (gen !== layoutGenRef.current) return;
-      const height = panel ? 540 : (picker || settings) ? 620 : hoverTip ? 150 : speaking ? 190 : 96;
+      const height = panel ? 576 : (picker || settings) ? 620 : hoverTip ? 150 : speaking ? 190 : 96;
       const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
       const last = lastLayoutRef.current;
       if (last && last.width === width && last.height === height && last.x === x && last.y === y) return;

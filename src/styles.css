@@ -536,7 +536,10 @@ body {
 .panel {
   position: relative;
   width: min(380px, calc(100vw - 32px));
-  max-height: min(440px, calc(100vh - 120px));
+  /* 76px = relleno del wrap (12) + barra (54) + hueco (10). Con el recorte
+     anterior de 120px, en la ventana de la app (576px) el panel cabía solo
+     420px y el calendario abierto forzaba scroll vertical. */
+  max-height: min(500px, calc(100vh - 76px));
   overflow-y: auto;
   overflow-x: hidden;
   padding: 18px;
@@ -1654,8 +1657,8 @@ a:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 8px;
-  padding-top: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px solid var(--border);
   font-size: 11px;
   color: var(--muted);
@@ -1711,7 +1714,7 @@ a:focus-visible {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .dt-cal-head strong {
@@ -1753,7 +1756,7 @@ a:focus-visible {
   border: 0;
   background: transparent;
   color: var(--text);
-  padding: 4px 0;
+  padding: 2px 0;
   border-radius: 7px;
   font: inherit;
   font-size: 11.5px;
