@@ -615,6 +615,29 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
 
     let lower = text.to_lowercase();
     let mut wanted: Vec<&str> = Vec::new();
+    // Renombrar/buscar/borrar SIN decir dónde está («cambia la cita médica»
+    // puede ser una tarea o un evento): se dan las herramientas de ambas
+    // colecciones. Con colección explícita («borra las tareas») no se amplía,
+    // para no pagar tokens de más. «cita» a propósito no cuenta como
+    // colección: suele ser el título de la tarea, no su tipo.
+    const COLLECTION_WORDS: &[&str] = &["tarea", "evento", "nota", "task", "event", "note"];
+    const GENERIC_MUTATION: &[&str] = &[
+        "cambia", "renombra", "modifica", "actualiz", "borra", "elimin", "quita",
+        "mueve", "traslad", "busca", "encuentra", "rename", "update", "delete",
+        "remove", "move", "search", "find",
+    ];
+    if !COLLECTION_WORDS.iter().any(|k| lower.contains(k))
+        && GENERIC_MUTATION.iter().any(|k| lower.contains(k))
+    {
+        for name in [
+            "task_list", "task_update", "task_delete", "event_list", "event_update",
+            "event_delete",
+        ] {
+            if !wanted.contains(&name) {
+                wanted.push(name);
+            }
+        }
+    }
     for (keys, names) in GROUPS {
         if keys.iter().any(|k| lower.contains(k)) {
             for name in *names {
@@ -1702,7 +1725,7 @@ pub async fn run(text: &str, lang: &str, city: &str) -> WenResult {
 
     let system_prompt = build_system_prompt(lang, "");
     let all_tools = build_tool_schemas();
-    let tools_schema = select_tools(text, &all_tools);
+    let mut tools_schema = select_tools(text, &all_tools);
     let topic_matched = tools_schema.len() < all_tools.len();
 
     // Las herramientas también se envían a proveedores locales: Ollama las
@@ -1710,6 +1733,7 @@ pub async fn run(text: &str, lang: &str, city: &str) -> WenResult {
     // Si un modelo o servidor no las acepta, se reintenta una vez sin ellas.
     let mut use_tools = true;
     let mut retried_without_tools = false;
+    let mut retried_with_all_tools = false;
     let mut forced_action = false;
 
     // Cargar historial y añadir nuevo mensaje
@@ -1817,7 +1841,32 @@ pub async fn run(text: &str, lang: &str, city: &str) -> WenResult {
         clean_msg["reasoning_content"] = serde_json::Value::Null;
 
         messages.push(clean_msg);
+            // Red de seguridad: si el tema elegido dejó fuera la colección
+            // correcta, la herramienta responde «no encontrado/a». Se
+            // reintenta una sola vez con todas las herramientas antes de
+            // decirle al usuario que no existe.
+            let not_found = results.iter().any(|r| {
+                let c = r["content"].as_str().unwrap_or("").to_lowercase();
+                c.contains("no encontrad")
+                    || c.contains("not found")
+                    || c.contains("no existe")
+                    || c.contains("ninguna tarea")
+                    || c.contains("ningún evento")
+                    || c.contains("ningun evento")
+            });
             messages.extend(results);
+            if topic_matched && not_found && !retried_with_all_tools {
+                retried_with_all_tools = true;
+                tools_schema = all_tools.clone();
+                messages.push(serde_json::json!({
+                    "role": "user",
+                    "content": if en {
+                        "Not found there. Now you have every tool: look in tasks and in events before saying it does not exist."
+                    } else {
+                        "No se encontró ahí. Ahora tienes todas las herramientas: búscalo en tareas y en eventos antes de decir que no existe."
+                    }
+                }));
+            }
             continue;
         }
 
@@ -1966,7 +2015,19 @@ mod tests {
         let tasks = names(select_tools("borra las tareas finalizadas", &all));
         assert!(tasks.contains(&"task_clear_done".to_string()));
         assert!(!tasks.contains(&"weather_now".to_string()));
+        // Con colección explícita no se pagan herramientas de eventos.
+        assert!(!tasks.contains(&"event_update".to_string()));
         assert!(tasks.len() < all.len());
+
+        // «Cita» es el título, no la colección: renombrar sin decir dónde
+        // está da herramientas de tareas y de eventos a la vez.
+        let renamed = names(select_tools(
+            "Cambia el nombre de la cita médica por limpieza facial",
+            &all,
+        ));
+        assert!(renamed.contains(&"task_update".to_string()));
+        assert!(renamed.contains(&"event_update".to_string()));
+        assert!(!renamed.contains(&"weather_now".to_string()));
 
         let weather = names(select_tools("¿qué tiempo hace en Madrid?", &all));
         assert!(weather.contains(&"weather_now".to_string()));
@@ -2087,6 +2148,53 @@ mod tests {
             cleared.text
         );
 
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    #[ignore]
+    fn live_local_ollama_renames_task_mentioned_as_cita() {
+        // Caso real: una tarea llamada «cita médica» se renombra sin decir
+        // que es una tarea. Antes el modelo solo recibía herramientas de
+        // eventos y respondía que no existía.
+        let (Ok(base_url), Ok(model)) = (
+            std::env::var("BARRA_TEST_AI_URL"),
+            std::env::var("BARRA_TEST_AI_MODEL"),
+        ) else {
+            return;
+        };
+        let tmp = std::env::temp_dir().join("barra-live-rename-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("barra").join("agent")).unwrap();
+        std::env::set_var("APPDATA", &tmp);
+        let cfg = serde_json::json!({ "api_key": "", "base_url": base_url, "model": model });
+        std::fs::write(tmp.join("barra").join("ai.json"), cfg.to_string()).unwrap();
+
+        let t0 = std::time::Instant::now();
+        let added = tauri::async_runtime::block_on(run("Añade la tarea: cita médica", "es", ""));
+        println!("[tiempo] crear: {:.1}s -> {}", t0.elapsed().as_secs_f64(), added.text);
+        assert_eq!(added.source, "api");
+
+        let t1 = std::time::Instant::now();
+        let renamed = tauri::async_runtime::block_on(run(
+            "Cambia el nombre de la cita médica por limpieza facial",
+            "es",
+            "",
+        ));
+        println!("[tiempo] renombrar: {:.1}s -> {}", t1.elapsed().as_secs_f64(), renamed.text);
+        assert_eq!(renamed.source, "api", "respuesta: {}", renamed.text);
+        assert!(
+            renamed.tools.iter().any(|t| t == "task_update"),
+            "debió usar task_update y usó: {:?} ({})",
+            renamed.tools,
+            renamed.text
+        );
+        let tasks = super::super::load_json_array("tasks");
+        assert!(
+            tasks.iter().any(|t| t.get("t").and_then(|v| v.as_str()) == Some("limpieza facial")),
+            "no se renombró. Respuesta: {}",
+            renamed.text
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
