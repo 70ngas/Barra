@@ -22,7 +22,7 @@ export default function GithubPanel({ user, setUser, events, recent, error, labe
             <span>
               {label(ev.type)} {en ? 'on' : 'en'} {ev.repo?.name || 'GitHub'}
             </span>
-            <span>{new Date(ev.created_at).toLocaleDateString(en ? 'en-GB' : 'es-ES')}</span>
+            <span>{new Date(ev.created_at).toLocaleString(en ? 'en-GB' : 'es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
           </div>
         ))}
       </div>
