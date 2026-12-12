@@ -4,7 +4,7 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white), ![Tauri](https://img.shields.io/badge/Tauri-2.12-24C8DB?logo=tauri&logoColor=white), ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white), ![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white), [![Stars](https://img.shields.io/github/stars/70ngas/Barra?style=social)](https://github.com/70ngas/Barra/stargazers) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-Descarga el instalador (`Barra_0.6.11_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
+Descarga el instalador (`Barra_0.6.12_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
 
 ![Vista de Barra con sus módulos](docs/assets/hero.png)
 
@@ -13,7 +13,7 @@ Descarga el instalador (`Barra_0.6.11_x64-setup.exe`) desde [Releases](https://g
 Barra is a floating dock for Windows 10/11 that lives alongside your taskbar and puts what you check every day at the edge of your screen: Wen, its AI assistant, voice dictation, music controls, system stats, calendar, tasks, notes, weather and more. Interface in Spanish and English. No account, no telemetry — everything runs locally.
 It updates itself: when a new release is out, an arrow appears in the bar and a button in Settings → Updates.
 
-Download the installer (`Barra_0.6.11_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
+Download the installer (`Barra_0.6.12_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
 
 ## ¿Qué es?
 
@@ -24,6 +24,14 @@ Los módulos muestran información **en vivo** y se pueden añadir, quitar y reo
 Su asistente, **Wen**, tiene cara animada en el dock y en su panel, memoria local — recuerda tu nombre y saluda según la hora, tus tareas y tus próximos eventos — y responde por voz y por chat.
 ![Wen in action](docs/assets/wen-demo-en.gif)
 Wen in action: she listens, reminds you and keeps you on track — at the edge of your screen.
+
+## Novedades en la 0.6.12
+
+- **Wen es el indicador de estado:** su burbuja acompaña todo el ciclo de voz —escucha inclinada hacia ti con el aura reaccionando al nivel real del micrófono, piensa con la mirada al lado y los puntos suspensivos, y habla hasta terminar la frase—. Adiós a los textos flotantes «Escuchando…» y «Hablando…»; si algo falla, lo dice ella en su burbuja. Puedes interrumpirla con el micrófono o con Esc.
+- **Su cara en el botón de voz:** la miniatura de Wen sustituye al icono del micrófono.
+- **Respuestas más naturales:** cuenta los datos de los módulos con sus palabras («hace 2 horas», «mañana a las 10», «2 grados»), saluda cuando la saludas —también por su nombre— y suena menos seca.
+- **La barra ya no se sale de pantalla:** con muchos módulos pasa sola a iconos, se puede desplazar con la rueda y el selector de módulos se abre a tamaño completo.
+- **Ajustes ordenados en secciones** y paneles que se enrollan al cerrar, sin el cierre en dos tiempos.
 
 ## Novedades en la 0.6.11
 
@@ -119,7 +127,7 @@ Wen in action: she listens, reminds you and keeps you on track — at the edge o
 
 ## Instalación
 
-1. Descarga el instalador (`Barra_0.6.11_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
+1. Descarga el instalador (`Barra_0.6.12_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
 2. Ejecútalo: se instala para el usuario actual, sin necesidad de administrador.
 3. El asistente te permite **elegir los módulos** antes de terminar.
 4. Abre Barra desde el menú Inicio o el acceso directo del escritorio.
