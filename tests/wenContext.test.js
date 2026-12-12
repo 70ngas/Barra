@@ -13,7 +13,7 @@ test('incluye la actividad real de GitHub con repo y fecha', () => {
     ],
     githubLabel: t => ({ PushEvent: 'push' }[t] || t),
   });
-  assert.match(ctx, /GitHub \(70ngas\): push en 70ngas\/Barra/);
+  assert.match(ctx, /GitHub \(70ngas\): push en Barra/);
 });
 
 test('sin usuario de GitHub lo dice en vez de inventar', () => {
@@ -38,7 +38,7 @@ test('el clima lleva los datos completos del módulo, no solo la temperatura', (
       humidity: 55, wind: 14, rainProb: 10,
     },
   });
-  assert.match(ctx, /Clima ahora \(Madrid\): 12°, Despejado, máx 18°, mín 6°, humedad 55%, viento 14 km\/h, probabilidad de lluvia 10%/);
+  assert.match(ctx, /Clima ahora, solo en \(Madrid\): 12 grados, Despejado, máxima de 18 grados, mínima de 6 grados, humedad del 55 por ciento, viento de 14 kilómetros por hora, probabilidad de lluvia del 10 por ciento/);
 });
 
 test('cuotas y eventos con iCal quedan resumidos', () => {
@@ -50,5 +50,18 @@ test('cuotas y eventos con iCal quedan resumidos', () => {
     ],
   });
   assert.match(ctx, /Cuotas IA: 8\/10 peticiones/);
-  assert.match(ctx, /Próximos eventos \(incluye iCal\): Dentista \(12\/12 09:30 iCal\)/);
+  assert.match(ctx, /Próximos eventos \(incluye iCal\): Dentista \(mañana a las 09:30 iCal\)/);
+});
+
+test('in English the whole context is English, weather included', () => {
+  const ctx = buildModuleContext({
+    lang: 'en',
+    now: NOW,
+    weather: {
+      city: 'Madrid', temp: 12, code: 0, desc: 'Despejado', max: 18, min: 6,
+      humidity: 55, wind: 14, rainProb: 10,
+    },
+  });
+  assert.match(ctx, /Current weather, only for \(Madrid\): 12 degrees, Clear, high 18 degrees, low 6 degrees, humidity 55 percent, wind 14 kilometres per hour, rain probability 10 percent/);
+  assert.doesNotMatch(ctx, /Despejado|grados|humedad|viento|lluvia/);
 });

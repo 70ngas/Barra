@@ -179,8 +179,8 @@ pub struct ToolCallInfo {
     pub function: ToolFunction,
 }
 
-fn build_tool_schemas() -> Vec<serde_json::Value> {
-    vec![
+fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
+    let mut schemas = vec![
         // task_add
         serde_json::json!({
             "type": "function",
@@ -459,7 +459,7 @@ fn build_tool_schemas() -> Vec<serde_json::Value> {
             "type": "function",
             "function": {
                 "name": "weather_now",
-                "description": "Obtiene el clima actual de una ciudad usando Open-Meteo.",
+                "description": "Obtiene el clima completo de una ciudad usando Open-Meteo: temperatura, estado, máxima, mínima, humedad, viento y probabilidad de lluvia.",
                 "parameters": {
                     "type": "object",
                     "required": ["city"],
@@ -564,7 +564,82 @@ fn build_tool_schemas() -> Vec<serde_json::Value> {
                 }
             }
         }),
-    ]
+    ];
+    if lang == "en" {
+        // Las descripciones también en inglés: el modelo trabaja en el
+        // idioma de la interfaz, no solo contesta en él.
+        const EN: &[(&str, &str)] = &[
+            ("Crea una nueva tarea. Si no se especifica 'due', será una tarea sin fecha límite.", "Create a new task. Without 'due' it has no deadline."),
+            ("Título de la tarea (máximo 200 caracteres)", "Task title (max 200 characters)"),
+            ("Fecha límite en formato ISO: 'YYYY-MM-DDTHH:MM:SS'", "Deadline in ISO format: 'YYYY-MM-DDTHH:MM:SS'"),
+            ("Etiqueta opcional para la tarea", "Optional task label"),
+            ("Lista las tareas pendientes y completadas. Usa all=true para ver todo.", "List pending and completed tasks. Use all=true to see everything."),
+            ("Si true, muestra todas las tareas incluidas las completadas", "If true, show all tasks including completed ones"),
+            ("Marca una tarea como completada. Usa 'index' o 'title' para identificarla.", "Mark a task as done. Use 'index' or 'title' to identify it."),
+            ("Índice de la tarea (0-based)", "Task index (0-based)"),
+            ("Título exacto o parte del título de la tarea", "Exact task title or part of it"),
+            ("Modifica una tarea existente: cambia título o fecha límite.", "Modify an existing task: change its title or deadline."),
+            ("Nueva fecha límite ISO o null para quitarla", "New ISO deadline, or null to remove it"),
+            ("Borra una tarea concreta. Si no das index ni title, borra todas las tareas marcadas como hechas.", "Delete one task. Without index or title, deletes every completed task."),
+            ("Si true, solo borra tareas ya completadas", "If true, only delete completed tasks"),
+            ("Borra de una vez todas las tareas completadas.", "Delete all completed tasks at once."),
+            ("Crea un evento en el calendario local de Barra.", "Create an event in Barra's local calendar."),
+            ("Título del evento (máximo 200 caracteres)", "Event title (max 200 characters)"),
+            ("Fecha y hora de inicio en formato ISO: 'YYYY-MM-DDTHH:MM:SS'", "Start date and time in ISO format: 'YYYY-MM-DDTHH:MM:SS'"),
+            ("Fecha y hora de fin en formato ISO", "End date and time in ISO format"),
+            ("Si true, el evento ocupa todo el día", "If true, the event lasts all day"),
+            ("Lista los próximos eventos del calendario local.", "List upcoming events in the local calendar."),
+            ("Si true, muestra todos los eventos (pasados y futuros)", "If true, show all events (past and future)"),
+            ("Borra un evento del calendario local por su título.", "Delete a local calendar event by its title."),
+            ("Título del evento o parte de él", "Event title or part of it"),
+            ("Cambia el título o la hora de un evento local existente.", "Change the title or time of an existing local event."),
+            ("Título actual del evento o parte de él", "Current event title or part of it"),
+            ("Nuevo título", "New title"),
+            ("Nueva fecha y hora de inicio, ISO", "New start date and time, ISO"),
+            ("Nueva fecha y hora de fin, ISO", "New end date and time, ISO"),
+            ("Guarda una nota de texto en tu equipo.", "Save a text note on this computer."),
+            ("Contenido de la nota", "Note content"),
+            ("Lee las notas guardadas.", "Read the saved notes."),
+            ("Abre una aplicación del Menú Inicio de Windows.", "Open an app from the Windows Start menu."),
+            ("Nombre de la aplicación a abrir", "Name of the app to open"),
+            ("Controla la música reproducida (Spotify, Edge, VLC, etc.).", "Control playing music (Spotify, Edge, VLC, etc.)."),
+            ("Acción a realizar", "Action to perform"),
+            ("Obtiene el clima completo de una ciudad usando Open-Meteo: temperatura, estado, máxima, mínima, humedad, viento y probabilidad de lluvia.", "Get the full weather for a city from Open-Meteo: temperature, conditions, high, low, humidity, wind and rain probability."),
+            ("Nombre de la ciudad", "City name"),
+            ("Muestra CPU, RAM y GPU actuales.", "Show current CPU, RAM and GPU."),
+            ("Guarda o olvida información en tu memoria personal.", "Save or forget information in your personal memory."),
+            ("Acción: 'remember' para guardar, 'forget' para borrar", "Action: 'remember' to save, 'forget' to delete"),
+            ("Texto a recordar u olvidar", "Text to remember or forget"),
+            ("Busca información relevante en tu memoria semántica usando búsqueda por similitud.", "Search your semantic memory by similarity."),
+            ("Búsqueda semántica: pregunta sobre lo que buscas", "Semantic search: a question about what you are looking for"),
+            ("Categoría a filtrar (preference, name, task, event, etc.)", "Category to filter by (preference, name, task, event, etc.)"),
+            ("Olvida información de la memoria semántica.", "Forget information from semantic memory."),
+            ("Patrón a buscar y eliminar (puede ser parte del texto)", "Pattern to find and delete (can be part of the text)"),
+            ("Recuerda información relevante de tu memoria semántica basada en una consulta.", "Recall relevant information from semantic memory for a query."),
+            ("Consulta semántica para recuperar información", "Semantic query to retrieve information"),
+        ];
+        fn translate(value: &mut serde_json::Value) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    for (key, v) in map.iter_mut() {
+                        if key == "description" {
+                            if let Some(text) = v.as_str() {
+                                if let Some((_, en)) = EN.iter().find(|(es, _)| *es == text) {
+                                    *v = serde_json::Value::String(en.to_string());
+                                    continue;
+                                }
+                            }
+                        }
+                        translate(v);
+                    }
+                }
+                serde_json::Value::Array(items) => items.iter_mut().for_each(translate),
+                _ => {}
+            }
+        }
+        schemas.iter_mut().for_each(translate);
+    }
+    schemas
 }
 
 // ────────────────────────────────────────────────────────────────────────────────
@@ -608,7 +683,8 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
         ),
         (
             &[
-                "tiempo", "clima", "lluvia", "temperatura", "grados", "weather", "rain",
+                "tiempo", "clima", "lluvia", "temperatura", "grados", "humedad", "viento",
+                "máxima", "maxima", "mínima", "minima", "weather", "rain", "humidity", "wind",
                 "forecast",
             ],
             &["weather_now"],
@@ -687,6 +763,10 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
     selected
 }
 
+/// Identidad mínima de Wen para presentarse sin inventar una biografía.
+const WEN_IDENTITY_ES: &str = "Tu nombre es Wen. Eres la asistente de Barra, el dock flotante para Windows donde vives. Si te preguntan quién eres o te piden que te presentes, di con tus palabras algo como: «Soy Wen, la asistente de Barra. Estoy aquí para ayudarte con tus tareas, eventos, notas, el clima, la música y lo que necesites en el día a día». No tienes apellido, edad ni biografía humana: eres un programa de asistencia, no una persona; si te preguntan, dilo con naturalidad. No sabes el nombre del usuario salvo que aparezca en tu memoria o en el contexto: nunca lo llames por un nombre inventado; si no lo sabes, háblale de tú, sin nombre.";
+const WEN_IDENTITY_EN: &str = "Your name is Wen. You are the assistant of Barra, the floating Windows dock where you live. If asked who you are or to introduce yourself, say in your own words something like: 'I am Wen, Barra's assistant. I am here to help with your tasks, events, notes, weather, music and whatever you need day to day.' You have no surname, age or human biography: you are an assistant program, not a person; if asked, say so naturally. You do not know the user's name unless it appears in your memory or context: never call them by an invented name; if you do not know it, address them without a name.";
+
 pub fn build_system_prompt(lang: &str, context: &str) -> String {
     let state: WenState = super::load_state();
     let memory_intro = if state.name.is_empty() && state.facts.is_empty() {
@@ -696,18 +776,30 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
             String::new()
         } else {
             let facts: Vec<String> = state.facts.iter().take(10).cloned().collect();
-            format!("\n\nLo que recuerdas: {}.", facts.join(". "))
+            if lang == "en" {
+                format!("\n\nWhat you remember: {}.", facts.join(". "))
+            } else {
+                format!("\n\nLo que recuerdas: {}.", facts.join(". "))
+            }
         };
-        format!(" El usuario se llama {}.{}{}",
-            state.name,
-            if !state.name.is_empty() { "." } else { "" },
-            facts_str
-        )
+        // Sin nombre guardado no se dice «se llama .»: solo los recuerdos.
+        let name_str = if state.name.is_empty() {
+            String::new()
+        } else if lang == "en" {
+            format!(" The user's name is {}.", state.name)
+        } else {
+            format!(" El usuario se llama {}.", state.name)
+        };
+        format!("{}{}", name_str, facts_str)
     } else {
         String::new()
     };
 
-    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto.";
+    let tool_guidance = if lang == "en" {
+        "Use tools ONLY when the user explicitly asks for something concrete (create a task, calendar, note, weather, open an app, control music, check the system). Do not call tools for greetings or general chat. Answer in plain text unless there is a clear action. This message's context includes real data already downloaded by the modules (GitHub, Pomodoro, AI limits, iCal events and weather): treat it as truth, and if a fact is in neither the tools nor the context, say you do not have it instead of inventing it. The first line of a context list is the most recent item. The context weather is already complete (high, low, humidity, wind and rain): if asked for more data about that city, give it from the context, and use weather_now for another city. Never attribute the context weather to a city other than the one named on that line. If the user names a module with a similar name, they mean that context module."
+    } else {
+        "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. El clima del contexto ya es completo (máxima, mínima, humedad, viento y lluvia): si piden más datos de esa ciudad, dalos desde el contexto, y usa weather_now para otra ciudad. Nunca atribuyas el clima del contexto a una ciudad distinta de la indicada en esa línea. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto."
+    };
 
     // El contexto local es volátil (hora, tareas, eventos): va al final del
     // último mensaje para no romper la caché del prompt en cada turno.
@@ -721,22 +813,24 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
 
     if lang == "en" {
         format!(
-            "You are Wen, Barra's floating dock assistant for Windows 10/11.{} \
+            "You are Wen, Barra's floating dock assistant for Windows 10/11. {} {} \
 Be warm and natural, like a friendly colleague, never dry or curt: greet back, acknowledge what was asked and answer in complete sentences, with a small friendly touch when it fits. Keep it short for voice (1-3 sentences), but never reply with a single word or a bare piece of data. For example, not '2 degrees' but 'It's chilly out there: 2 degrees and clear in Madrid'. Always answer in English. \
 Write times naturally: 'at 10', never 'at 10:00'. \
 Never invent data; only report what tools confirm. \
 {} {}",
+            WEN_IDENTITY_EN,
             memory_intro,
             tool_guidance,
             context_line
         )
     } else {
         format!(
-            "Eres Wen, la asistente del dock Barra para Windows 10/11.{} \
+            "Eres Wen, la asistente del dock Barra para Windows 10/11. {} {} \
 Sé cálida y natural, como una compañera amable, nunca seca ni cortante: devuelve el saludo, reconoce lo que te piden y responde con frases completas, con un pequeño toque cercano cuando encaje. Sé breve porque se te escucha (1-3 frases), pero nunca contestes con una sola palabra ni con el dato a secas. Por ejemplo, no digas '2 grados', di 'hace fresquito: 2 grados y despejado en Madrid'. Responde siempre en español. \
 Escribe las horas naturalmente: 'a las 10', nunca 'a las 10:00'. \
 No inventes datos; solo reporta lo que confirmen las herramientas. \
 {} {}",
+            WEN_IDENTITY_ES,
             memory_intro,
             tool_guidance,
             context_line
@@ -769,22 +863,65 @@ async fn get_weather(city: &str) -> Result<serde_json::Value, String> {
     let lng = first.get("longitude").and_then(|v| v.as_f64()).ok_or("Coordenadas inválidas")?;
     let city_name = first.get("name").and_then(|v| v.as_str()).unwrap_or(city);
 
-    // Obtener el clima
+    // Obtener el clima completo, los mismos campos que el módulo Clima de
+    // la interfaz: antes solo temp y código, y Wen contestaba eso y luego
+    // decía que no tenía más datos.
     let weather_url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current_weather=true&timezone=auto",
+        "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m&hourly=precipitation_probability&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2",
         lat, lng
     );
 
     let weather_response = client.get(&weather_url).send().await.map_err(|e| e.to_string())?;
     let weather_json: serde_json::Value = weather_response.json().await.map_err(|e| e.to_string())?;
+    let current = weather_json.get("current").cloned().unwrap_or(serde_json::Value::Null);
+    let daily = weather_json.get("daily").cloned().unwrap_or(serde_json::Value::Null);
+    let num = |v: &serde_json::Value, key: &str| v.get(key).and_then(|x| x.as_f64()).unwrap_or(0.0);
+    let daily_num = |key: &str| daily.get(key)
+        .and_then(|a| a.as_array())
+        .and_then(|a| a.first())
+        .and_then(|x| x.as_f64())
+        .unwrap_or(0.0);
 
     Ok(serde_json::json!({
         "city": city_name,
-        "temp": weather_json.get("current_weather").and_then(|w| w.get("temperature")).and_then(|v| v.as_f64()).unwrap_or(0.0),
-        "code": weather_json.get("current_weather").and_then(|w| w.get("weathercode")).and_then(|v| v.as_i64()).unwrap_or(0),
-        "min": 0.0, // Open-Meteo no devuelve min/max en current_weather
-        "max": 0.0
+        "temp": num(&current, "temperature_2m"),
+        "code": num(&current, "weather_code"),
+        "humidity": num(&current, "relative_humidity_2m"),
+        "wind": num(&current, "wind_speed_10m"),
+        "max": daily_num("temperature_2m_max"),
+        "min": daily_num("temperature_2m_min"),
+        "rain_prob": rain_probability(&weather_json)
     }))
+}
+
+/// Probabilidad máxima de lluvia en las próximas 12 horas (0-100), igual
+/// que rainProbability en la interfaz.
+fn rain_probability(data: &serde_json::Value) -> i64 {
+    let code = data.get("current")
+        .and_then(|c| c.get("weather_code"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let wet = matches!(code, 51 | 53 | 55 | 56 | 57 | 61 | 63 | 65 | 66 | 67 | 80 | 81 | 82 | 95 | 96 | 99);
+    let current_wet = if wet { 100 } else { 0 };
+    let from = data.get("current")
+        .and_then(|c| c.get("time"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .get(..13)
+        .unwrap_or("")
+        .to_string();
+    let times = data.get("hourly").and_then(|h| h.get("time")).and_then(|v| v.as_array());
+    let values = data.get("hourly").and_then(|h| h.get("precipitation_probability")).and_then(|v| v.as_array());
+    if let (Some(times), Some(values)) = (times, values) {
+        let best = times.iter().zip(values.iter())
+            .filter(|(t, _)| t.as_str().map(|t| t.get(..13).unwrap_or("") >= from.as_str()).unwrap_or(false))
+            .take(12)
+            .filter_map(|(_, v)| v.as_i64())
+            .max()
+            .unwrap_or(0);
+        return current_wet.max(best);
+    }
+    current_wet
 }
 
 fn describe_weather(code: f64) -> &'static str {
@@ -799,6 +936,42 @@ fn describe_weather(code: f64) -> &'static str {
         80 | 81 | 82 => "Lluvia torrencial",
         95 | 96 | 99 => "Tormenta",
         _ => "Desconocido",
+    }
+}
+
+fn describe_weather_en(code: f64) -> &'static str {
+    match code as i32 {
+        0 => "Clear",
+        1 | 2 | 3 => "Partly cloudy",
+        45 | 48 => "Fog",
+        51 | 53 | 55 => "Light drizzle",
+        56 | 57 => "Dense drizzle",
+        61 | 63 | 65 => "Rain",
+        71 | 73 | 75 => "Snow",
+        80 | 81 | 82 => "Showers",
+        95 | 96 | 99 => "Storm",
+        _ => "Changing weather",
+    }
+}
+
+/// El clima completo en una frase, con los números en palabras de unidad
+/// («grados», «por ciento») para que la voz no lea símbolos raros.
+fn format_weather(w: &serde_json::Value, lang: &str) -> String {
+    let get = |key: &str| w.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0).round() as i64;
+    let city = w.get("city").and_then(|v| v.as_str()).unwrap_or("");
+    let code = w.get("code").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    if lang == "en" {
+        format!(
+            "In {}: {} degrees, {}, high {} degrees, low {} degrees, humidity {} percent, wind {} kilometres per hour, rain probability {} percent in the next 12 hours.",
+            city, get("temp"), describe_weather_en(code).to_lowercase(),
+            get("max"), get("min"), get("humidity"), get("wind"), get("rain_prob")
+        )
+    } else {
+        format!(
+            "En {}: {} grados, {}, máxima de {} grados, mínima de {} grados, humedad del {} por ciento, viento de {} kilómetros por hora, probabilidad de lluvia del {} por ciento en las próximas 12 horas.",
+            city, get("temp"), describe_weather(code).to_lowercase(),
+            get("max"), get("min"), get("humidity"), get("wind"), get("rain_prob")
+        )
     }
 }
 
@@ -868,7 +1041,7 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                 if pending.is_empty() {
                     Ok(if en { "No pending tasks." } else { "Sin tareas pendientes." }.to_string())
                 } else {
-                    Ok(format!("Tareas pendientes: {}", pending.join(", ")))
+                    Ok(if en { format!("Pending tasks: {}", pending.join(", ")) } else { format!("Tareas pendientes: {}", pending.join(", ")) })
                 }
             }
         }
@@ -1053,7 +1226,7 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
             if upcoming.is_empty() {
                 Ok(if en { "No upcoming events." } else { "Sin próximos eventos." }.to_string())
             } else {
-                Ok(format!("Próximos eventos: {}", upcoming.join("; ")))
+                Ok(if en { format!("Upcoming events: {}", upcoming.join("; ")) } else { format!("Próximos eventos: {}", upcoming.join("; ")) })
             }
         }
 
@@ -1144,7 +1317,7 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
             };
             super::save("notes", &next);
 
-            Ok(if en { "Nota guardada." } else { "Nota guardada." }.to_string())
+            Ok(if en { "Note saved." } else { "Nota guardada." }.to_string())
         }
 
         "note_read" => {
@@ -1190,18 +1363,7 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
             // Petición real a Open-Meteo. Si la ciudad no existe, se lo decimos
             // al modelo para que pregunte; nunca inventamos otra ciudad.
             match get_weather(&city).await {
-                Ok(w) => {
-                    let temp = w.get("temp").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                    let code = w.get("code").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                    let city_name = w.get("city").and_then(|v| v.as_str()).unwrap_or(&city);
-                    let desc = describe_weather(code);
-
-                    if lang == "en" {
-                        Ok(format!("{}: {}°, {}", city_name, temp.round() as i32, desc))
-                    } else {
-                        Ok(format!("En {}: {}°, {}", city_name, temp.round() as i32, desc.to_lowercase()))
-                    }
-                }
+                Ok(w) => Ok(format_weather(&w, lang)),
                 Err(e) => {
                     if e.contains("no encontrada") || e.contains("not found") {
                         Ok(if lang == "en" {
@@ -1210,7 +1372,7 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                             format!("No encontré la ciudad «{}».", city)
                         })
                     } else {
-                        Err(format!("Error obteniendo el clima: {}", e))
+                        Err(if en { format!("Error fetching the weather: {}", e) } else { format!("Error obteniendo el clima: {}", e) })
                     }
                 }
             }
@@ -1250,7 +1412,7 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                     }
                     state.facts.push(text.clone());
                     save_state(&state);
-                    Ok(if en { format!("Lo recordaré: {}", text) } else { format!("Lo recordaré: {}", text) }.to_string())
+                    Ok(if en { format!("I will remember that: {}", text) } else { format!("Lo recordaré: {}", text) }.to_string())
                 }
                 "forget" => {
                     if text.eq_ignore_ascii_case("all") || text.is_empty() {
@@ -1262,7 +1424,7 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                         }
                     }
                     save_state(&state);
-                    Ok(if en { "Lo he olvidado." } else { "Lo he olvidado." }.to_string())
+                    Ok(if en { "Forgotten." } else { "Lo he olvidado." }.to_string())
                 }
                 _ => Err(if en { "invalid memory action" } else { "acción de memoria no válida" }.to_string())
             }
@@ -1329,7 +1491,7 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                             let _ = crate::embeddings::forget_semantic_fact(id.to_string());
                         }
                     }
-                    Ok(if en { "Lo he olvidado." } else { "Lo he olvidado." }.to_string())
+                    Ok(if en { "Forgotten." } else { "Lo he olvidado." }.to_string())
                 }
                 Err(e) => Err(e)
             }
@@ -1575,8 +1737,20 @@ fn asks_for_action(text: &str) -> bool {
     VERBS.iter().any(|v| lower.contains(v))
 }
 
+/// Pregunta de datos de clima. Sin obligar a consultar, un modelo pequeño
+/// a veces contesta de memoria o con el clima de otra ciudad del contexto
+/// (dijo 21 grados en Madrid una noche de diciembre a 10).
+fn asks_weather_data(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    [
+        "tiempo", "clima", "lluvia", "temperatura", "grados", "humedad", "viento",
+        "máxima", "maxima", "mínima", "minima", "weather", "rain", "humidity", "wind",
+        "forecast",
+    ].iter().any(|k| lower.contains(k))
+}
+
 fn is_known_tool(name: &str) -> bool {
-    build_tool_schemas()
+    build_tool_schemas("es")
         .iter()
         .any(|t| t["function"]["name"].as_str() == Some(name))
 }
@@ -1782,7 +1956,7 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
     // usuario: un modelo pequeño lo obedece mucho mejor ahí (al final del
     // mensaje lo leía mal y agradecía a medias o negaba datos que sí tenía).
     let system_prompt = build_system_prompt(lang, &context);
-    let all_tools = build_tool_schemas();
+    let all_tools = build_tool_schemas(lang);
     let mut tools_schema = select_tools(text, &all_tools);
     let topic_matched = !tools_schema.is_empty() && tools_schema.len() < all_tools.len();
 
@@ -1977,12 +2151,19 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
 
         // Un modelo pequeño a veces contesta "hecho" sin llamar a ninguna
         // herramienta. Se le exige una vez que la use de verdad.
-        if topic_matched && tool_names.is_empty() && !forced_action && asks_for_action(text) {
+        if topic_matched && tool_names.is_empty() && !forced_action
+            && (asks_for_action(text) || asks_weather_data(text)) {
             forced_action = true;
             messages.push(serde_json::json!({ "role": "assistant", "content": content }));
             messages.push(serde_json::json!({
                 "role": "user",
-                "content": if en {
+                "content": if asks_weather_data(text) {
+                    if en {
+                        "You have not checked the weather. Call weather_now with the city asked about and answer only from its result; never use temperatures from memory or from another city."
+                    } else {
+                        "No has consultado el clima. Llama a weather_now con la ciudad preguntada y responde solo con su resultado; nunca uses temperaturas de memoria ni de otra ciudad."
+                    }
+                } else if en {
                     "You have not used any tool. Perform the action with the right tool; never claim it is done without calling it."
                 } else {
                     "No has usado ninguna herramienta. Ejecuta la acción con la herramienta adecuada; no afirmes que está hecha sin llamarla."
@@ -2065,7 +2246,7 @@ mod tests {
 
     #[test]
     fn only_tools_of_the_topic_are_sent() {
-        let all = build_tool_schemas();
+        let all = build_tool_schemas("es");
         let names = |tools: Vec<serde_json::Value>| -> Vec<String> {
             tools
                 .iter()
@@ -2099,8 +2280,58 @@ mod tests {
     }
 
     #[test]
+    fn weather_answer_is_complete() {
+        // El fallo que vio el usuario: Wen solo daba temperatura y nubes y
+        // luego decía que no tenía más datos.
+        let w = serde_json::json!({
+            "city": "Madrid", "temp": 10.1, "code": 0, "max": 13.5, "min": 0.8,
+            "humidity": 72, "wind": 3.4, "rain_prob": 0
+        });
+        let text = format_weather(&w, "es");
+        assert!(text.contains("10 grados"), "{}", text);
+        assert!(text.contains("máxima de 14 grados"), "{}", text);
+        assert!(text.contains("mínima de 1 grados"), "{}", text);
+        assert!(text.contains("humedad del 72 por ciento"), "{}", text);
+        assert!(text.contains("viento de 3 kilómetros por hora"), "{}", text);
+        assert!(text.contains("probabilidad de lluvia del 0 por ciento"), "{}", text);
+        let data = serde_json::json!({
+            "current": { "time": "2026-12-12T18:30", "weather_code": 0 },
+            "hourly": {
+                "time": ["2026-12-12T17:00", "2026-12-12T18:00", "2026-12-12T19:00", "2026-12-13T20:00"],
+                "precipitation_probability": [90, 10, 40, 5]
+            }
+        });
+        assert_eq!(rain_probability(&data), 40);
+    }
+
+    #[test]
+    fn weather_questions_require_the_tool() {
+        assert!(asks_weather_data("¿qué tiempo hace en Madrid?"));
+        assert!(asks_weather_data("¿y la humedad?"));
+        assert!(!asks_weather_data("hola Wen"));
+    }
+
+    #[test]
+    fn wen_identity_is_minimal_and_honest() {
+        assert!(WEN_IDENTITY_ES.contains("Tu nombre es Wen"));
+        assert!(WEN_IDENTITY_ES.contains("Soy Wen, la asistente de Barra"));
+        assert!(WEN_IDENTITY_ES.contains("no una persona"));
+        assert!(WEN_IDENTITY_ES.contains("nunca lo llames por un nombre inventado"));
+        assert!(WEN_IDENTITY_EN.contains("Your name is Wen"));
+    }
+
+    #[test]
+    fn english_schemas_have_no_spanish_descriptions() {
+        let text = serde_json::to_string(&build_tool_schemas("en")).unwrap();
+        for leak in ["Crea una", "Título", "Borra", "clima completo", "Guarda", "Busca información"] {
+            assert!(!text.contains(leak), "descripcion sin traducir: {}", leak);
+        }
+        assert!(text.contains("Get the full weather"));
+    }
+
+    #[test]
     fn tool_schemas_are_valid() {
-        let t = build_tool_schemas();
+        let t = build_tool_schemas("es");
         assert!(!t.is_empty());
         assert_eq!(t[0]["type"], "function");
         assert!(t[0]["function"]["name"].as_str().unwrap().starts_with("task"));
@@ -2108,7 +2339,7 @@ mod tests {
 
     #[test]
     fn tool_names_are_consistent() {
-        let t = build_tool_schemas();
+        let t = build_tool_schemas("es");
         let names: Vec<&str> = t.iter().map(|s| s["function"]["name"].as_str().unwrap()).collect();
         assert!(names.contains(&"task_add"));
         assert!(names.contains(&"task_list"));
@@ -2122,7 +2353,7 @@ mod tests {
 
     #[test]
     fn tool_schemas_do_not_require_unknown_fields() {
-        for schema in build_tool_schemas() {
+        for schema in build_tool_schemas("es") {
             let params = &schema["function"]["parameters"];
             if let Some(required) = params["required"].as_array() {
                 let props = params["properties"].as_object();
@@ -2285,7 +2516,7 @@ mod tests {
 
     #[test]
     fn tool_schemas_fit_a_small_context() {
-        let bytes = serde_json::to_string(&build_tool_schemas()).unwrap().len();
+        let bytes = serde_json::to_string(&build_tool_schemas("es")).unwrap().len();
         println!("herramientas: {} bytes (~{} tokens)", bytes, bytes / 4);
         assert!(bytes < 14000, "el esquema de herramientas es demasiado grande: {} bytes", bytes);
     }
