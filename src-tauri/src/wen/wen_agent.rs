@@ -621,6 +621,14 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
             &["recuerda", "olvida", "memoria", "remember", "forget", "memory"],
             &["memory", "semantic_search", "semantic_forget", "semantic_recall"],
         ),
+        (
+            &[
+                "recuérdame", "recuerdame", "recordatorio", "avísame", "avisame",
+                "añade", "agrega", "crea", "programa", "apúntame", "apuntame",
+                "remind me", "reminder", "add a", "create a", "schedule",
+            ],
+            &["task_add", "event_add", "note_write"],
+        ),
     ];
 
     let lower = text.to_lowercase();
@@ -659,7 +667,10 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
     }
 
     if wanted.is_empty() {
-        return all.to_vec();
+        // Charla general o saludo: sin herramientas. Mandarlas todas hacía
+        // que el modelo leyera ~20 definiciones en cada mensaje (~20 s de
+        // lectura de prompt en CPU para contestar «hola»).
+        return Vec::new();
     }
 
     let selected: Vec<serde_json::Value> = all
@@ -673,7 +684,7 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
         .cloned()
         .collect();
 
-    if selected.is_empty() { all.to_vec() } else { selected }
+    selected
 }
 
 pub fn build_system_prompt(lang: &str, context: &str) -> String {
@@ -1773,12 +1784,12 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
     let system_prompt = build_system_prompt(lang, &context);
     let all_tools = build_tool_schemas();
     let mut tools_schema = select_tools(text, &all_tools);
-    let topic_matched = tools_schema.len() < all_tools.len();
+    let topic_matched = !tools_schema.is_empty() && tools_schema.len() < all_tools.len();
 
     // Las herramientas también se envían a proveedores locales: Ollama las
     // soporta en /v1/chat/completions y son imprescindibles para escribir datos.
     // Si un modelo o servidor no las acepta, se reintenta una vez sin ellas.
-    let mut use_tools = true;
+    let mut use_tools = !tools_schema.is_empty();
     let mut retried_without_tools = false;
     let mut retried_with_all_tools = false;
     let mut forced_action = false;
