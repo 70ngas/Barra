@@ -318,7 +318,7 @@ export default function App() {
         if (actual === 'pensando') setWenMin('hablando');
         return;
       }
-      const restante = Math.max(0, 4000 - (Date.now() - speakingSinceRef.current));
+      const restante = Math.max(800, 4000 - (Date.now() - speakingSinceRef.current));
       speakingTimerRef.current = setTimeout(() => {
         setSpeaking(false);
         // La burbuja se cierra cuando Wen termina de hablar su respuesta.
@@ -1069,10 +1069,16 @@ export default function App() {
         } catch {}
       }
       setSpeaking(true);
+      setWenMin('hablando');
       const chars = answer.length;
+      // Margen para la síntesis: el audio puede tardar ~2 s en empezar
+      // a sonar y la burbuja no debe cerrarse a mitad de frase.
       const fallback = setTimeout(() => {
-        if (token === speechTokenRef.current) setSpeaking(false);
-      }, Math.min(30000, Math.max(4500, Math.round(chars / 14) * 1000)));
+        if (token === speechTokenRef.current) {
+          setSpeaking(false);
+          if (wenStateRef.current === 'hablando') setWenMin('reposo');
+        }
+      }, Math.min(30000, Math.max(7000, Math.round(chars / 11) * 1000 + 2500)));
       const spoken = /No pude conectar con Wen|Could not reach Wen/.test(answer)
         ? spokenApiError(answer, lang)
         : answer;
