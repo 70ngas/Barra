@@ -459,7 +459,7 @@ fn build_tool_schemas() -> Vec<serde_json::Value> {
             "type": "function",
             "function": {
                 "name": "weather_now",
-                "description": "Obtiene el clima actual de una ciudad usando Open-Meteo.",
+                "description": "Obtiene el clima completo de una ciudad usando Open-Meteo: temperatura, estado, máxima, mínima, humedad, viento y probabilidad de lluvia.",
                 "parameters": {
                     "type": "object",
                     "required": ["city"],
@@ -608,7 +608,8 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
         ),
         (
             &[
-                "tiempo", "clima", "lluvia", "temperatura", "grados", "weather", "rain",
+                "tiempo", "clima", "lluvia", "temperatura", "grados", "humedad", "viento",
+                "máxima", "maxima", "mínima", "minima", "weather", "rain", "humidity", "wind",
                 "forecast",
             ],
             &["weather_now"],
@@ -707,7 +708,7 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
         String::new()
     };
 
-    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto.";
+    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. El clima del contexto ya es completo (máxima, mínima, humedad, viento y lluvia): si piden más datos de esa ciudad, dalos desde el contexto, y usa weather_now para otra ciudad. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto.";
 
     // El contexto local es volátil (hora, tareas, eventos): va al final del
     // último mensaje para no romper la caché del prompt en cada turno.
@@ -769,22 +770,65 @@ async fn get_weather(city: &str) -> Result<serde_json::Value, String> {
     let lng = first.get("longitude").and_then(|v| v.as_f64()).ok_or("Coordenadas inválidas")?;
     let city_name = first.get("name").and_then(|v| v.as_str()).unwrap_or(city);
 
-    // Obtener el clima
+    // Obtener el clima completo, los mismos campos que el módulo Clima de
+    // la interfaz: antes solo temp y código, y Wen contestaba eso y luego
+    // decía que no tenía más datos.
     let weather_url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current_weather=true&timezone=auto",
+        "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m&hourly=precipitation_probability&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2",
         lat, lng
     );
 
     let weather_response = client.get(&weather_url).send().await.map_err(|e| e.to_string())?;
     let weather_json: serde_json::Value = weather_response.json().await.map_err(|e| e.to_string())?;
+    let current = weather_json.get("current").cloned().unwrap_or(serde_json::Value::Null);
+    let daily = weather_json.get("daily").cloned().unwrap_or(serde_json::Value::Null);
+    let num = |v: &serde_json::Value, key: &str| v.get(key).and_then(|x| x.as_f64()).unwrap_or(0.0);
+    let daily_num = |key: &str| daily.get(key)
+        .and_then(|a| a.as_array())
+        .and_then(|a| a.first())
+        .and_then(|x| x.as_f64())
+        .unwrap_or(0.0);
 
     Ok(serde_json::json!({
         "city": city_name,
-        "temp": weather_json.get("current_weather").and_then(|w| w.get("temperature")).and_then(|v| v.as_f64()).unwrap_or(0.0),
-        "code": weather_json.get("current_weather").and_then(|w| w.get("weathercode")).and_then(|v| v.as_i64()).unwrap_or(0),
-        "min": 0.0, // Open-Meteo no devuelve min/max en current_weather
-        "max": 0.0
+        "temp": num(&current, "temperature_2m"),
+        "code": num(&current, "weather_code"),
+        "humidity": num(&current, "relative_humidity_2m"),
+        "wind": num(&current, "wind_speed_10m"),
+        "max": daily_num("temperature_2m_max"),
+        "min": daily_num("temperature_2m_min"),
+        "rain_prob": rain_probability(&weather_json)
     }))
+}
+
+/// Probabilidad máxima de lluvia en las próximas 12 horas (0-100), igual
+/// que rainProbability en la interfaz.
+fn rain_probability(data: &serde_json::Value) -> i64 {
+    let code = data.get("current")
+        .and_then(|c| c.get("weather_code"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let wet = matches!(code, 51 | 53 | 55 | 56 | 57 | 61 | 63 | 65 | 66 | 67 | 80 | 81 | 82 | 95 | 96 | 99);
+    let current_wet = if wet { 100 } else { 0 };
+    let from = data.get("current")
+        .and_then(|c| c.get("time"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .get(..13)
+        .unwrap_or("")
+        .to_string();
+    let times = data.get("hourly").and_then(|h| h.get("time")).and_then(|v| v.as_array());
+    let values = data.get("hourly").and_then(|h| h.get("precipitation_probability")).and_then(|v| v.as_array());
+    if let (Some(times), Some(values)) = (times, values) {
+        let best = times.iter().zip(values.iter())
+            .filter(|(t, _)| t.as_str().map(|t| t.get(..13).unwrap_or("") >= from.as_str()).unwrap_or(false))
+            .take(12)
+            .filter_map(|(_, v)| v.as_i64())
+            .max()
+            .unwrap_or(0);
+        return current_wet.max(best);
+    }
+    current_wet
 }
 
 fn describe_weather(code: f64) -> &'static str {
@@ -799,6 +843,42 @@ fn describe_weather(code: f64) -> &'static str {
         80 | 81 | 82 => "Lluvia torrencial",
         95 | 96 | 99 => "Tormenta",
         _ => "Desconocido",
+    }
+}
+
+fn describe_weather_en(code: f64) -> &'static str {
+    match code as i32 {
+        0 => "Clear",
+        1 | 2 | 3 => "Partly cloudy",
+        45 | 48 => "Fog",
+        51 | 53 | 55 => "Light drizzle",
+        56 | 57 => "Dense drizzle",
+        61 | 63 | 65 => "Rain",
+        71 | 73 | 75 => "Snow",
+        80 | 81 | 82 => "Showers",
+        95 | 96 | 99 => "Storm",
+        _ => "Changing weather",
+    }
+}
+
+/// El clima completo en una frase, con los números en palabras de unidad
+/// («grados», «por ciento») para que la voz no lea símbolos raros.
+fn format_weather(w: &serde_json::Value, lang: &str) -> String {
+    let get = |key: &str| w.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0).round() as i64;
+    let city = w.get("city").and_then(|v| v.as_str()).unwrap_or("");
+    let code = w.get("code").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    if lang == "en" {
+        format!(
+            "In {}: {} degrees, {}, high {} degrees, low {} degrees, humidity {} percent, wind {} kilometres per hour, rain probability {} percent in the next 12 hours.",
+            city, get("temp"), describe_weather_en(code).to_lowercase(),
+            get("max"), get("min"), get("humidity"), get("wind"), get("rain_prob")
+        )
+    } else {
+        format!(
+            "En {}: {} grados, {}, máxima de {} grados, mínima de {} grados, humedad del {} por ciento, viento de {} kilómetros por hora, probabilidad de lluvia del {} por ciento en las próximas 12 horas.",
+            city, get("temp"), describe_weather(code).to_lowercase(),
+            get("max"), get("min"), get("humidity"), get("wind"), get("rain_prob")
+        )
     }
 }
 
@@ -1190,18 +1270,7 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
             // Petición real a Open-Meteo. Si la ciudad no existe, se lo decimos
             // al modelo para que pregunte; nunca inventamos otra ciudad.
             match get_weather(&city).await {
-                Ok(w) => {
-                    let temp = w.get("temp").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                    let code = w.get("code").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                    let city_name = w.get("city").and_then(|v| v.as_str()).unwrap_or(&city);
-                    let desc = describe_weather(code);
-
-                    if lang == "en" {
-                        Ok(format!("{}: {}°, {}", city_name, temp.round() as i32, desc))
-                    } else {
-                        Ok(format!("En {}: {}°, {}", city_name, temp.round() as i32, desc.to_lowercase()))
-                    }
-                }
+                Ok(w) => Ok(format_weather(&w, lang)),
                 Err(e) => {
                     if e.contains("no encontrada") || e.contains("not found") {
                         Ok(if lang == "en" {
@@ -2096,6 +2165,31 @@ mod tests {
 
         // Sin tema claro se envían todas: nunca se deja al modelo sin opciones.
         assert_eq!(select_tools("cuéntame algo curioso", &all).len(), all.len());
+    }
+
+    #[test]
+    fn weather_answer_is_complete() {
+        // El fallo que vio el usuario: Wen solo daba temperatura y nubes y
+        // luego decía que no tenía más datos.
+        let w = serde_json::json!({
+            "city": "Madrid", "temp": 10.1, "code": 0, "max": 13.5, "min": 0.8,
+            "humidity": 72, "wind": 3.4, "rain_prob": 0
+        });
+        let text = format_weather(&w, "es");
+        assert!(text.contains("10 grados"), "{}", text);
+        assert!(text.contains("máxima de 14 grados"), "{}", text);
+        assert!(text.contains("mínima de 1 grados"), "{}", text);
+        assert!(text.contains("humedad del 72 por ciento"), "{}", text);
+        assert!(text.contains("viento de 3 kilómetros por hora"), "{}", text);
+        assert!(text.contains("probabilidad de lluvia del 0 por ciento"), "{}", text);
+        let data = serde_json::json!({
+            "current": { "time": "2026-12-12T18:30", "weather_code": 0 },
+            "hourly": {
+                "time": ["2026-12-12T17:00", "2026-12-12T18:00", "2026-12-12T19:00", "2026-12-13T20:00"],
+                "precipitation_probability": [90, 10, 40, 5]
+            }
+        });
+        assert_eq!(rain_probability(&data), 40);
     }
 
     #[test]
