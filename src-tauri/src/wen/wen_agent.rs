@@ -782,19 +782,15 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
                 format!("\n\nLo que recuerdas: {}.", facts.join(". "))
             }
         };
-        if lang == "en" {
-            format!(" The user's name is {}.{}{}",
-                state.name,
-                if !state.name.is_empty() { "." } else { "" },
-                facts_str
-            )
+        // Sin nombre guardado no se dice «se llama .»: solo los recuerdos.
+        let name_str = if state.name.is_empty() {
+            String::new()
+        } else if lang == "en" {
+            format!(" The user's name is {}.", state.name)
         } else {
-            format!(" El usuario se llama {}.{}{}",
-                state.name,
-                if !state.name.is_empty() { "." } else { "" },
-                facts_str
-            )
-        }
+            format!(" El usuario se llama {}.", state.name)
+        };
+        format!("{}{}", name_str, facts_str)
     } else {
         String::new()
     };
