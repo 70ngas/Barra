@@ -314,8 +314,15 @@ export default function App() {
         }
         speakingSinceRef.current = Date.now();
         setSpeaking(true);
-        // Si la voz llega dentro del ciclo de la burbuja, Wen pasa a hablar.
-        if (actual === 'pensando') setWenMin('hablando');
+        // Si su voz suena, Wen está hablando, venga de pensando o de un
+        // reposo al que un temporizador la hubiera mandado antes de tiempo.
+        setWenMin('hablando');
+        // Seguridad lejana por si el fin del audio nunca llega: dos
+        // minutos, nunca a mitad de una respuesta normal.
+        speakingTimerRef.current = setTimeout(() => {
+          setSpeaking(false);
+          if (wenStateRef.current === 'hablando') setWenMin('reposo');
+        }, 120000);
         return;
       }
       const restante = Math.max(800, 4000 - (Date.now() - speakingSinceRef.current));
@@ -1071,21 +1078,39 @@ export default function App() {
       setSpeaking(true);
       setWenMin('hablando');
       const chars = answer.length;
-      // Margen para la síntesis: el audio puede tardar ~2 s en empezar
-      // a sonar y la burbuja no debe cerrarse a mitad de frase.
-      const fallback = setTimeout(() => {
+      // Red de seguridad por si la síntesis se cuelga y nunca suena nada.
+      // Es generosa a propósito: cerrar la burbuja lo manda el fin real del
+      // audio (onSpeechState), no esta estimación, que con síntesis lenta
+      // o respuestas largas la cerraba a mitad de frase.
+      let fallback = setTimeout(() => {
         if (token === speechTokenRef.current) {
           setSpeaking(false);
           if (wenStateRef.current === 'hablando') setWenMin('reposo');
         }
-      }, Math.min(30000, Math.max(7000, Math.round(chars / 11) * 1000 + 2500)));
+      }, Math.min(120000, Math.max(30000, Math.round(chars / 8) * 1000 + 15000)));
       const spoken = /No pude conectar con Wen|Could not reach Wen/.test(answer)
         ? spokenApiError(answer, lang)
         : answer;
       const result = await speakText(spoken, lang);
-      if (result === 'failed') {
+      if (result === 'native' || result === 'browser' || result === 'sapi') {
+        // Estas rutas avisan del fin real del audio: la estimación sobra.
         clearTimeout(fallback);
-        if (token === speechTokenRef.current) setSpeaking(false);
+      } else if (result === 'external') {
+        // El reproductor externo no avisa del fin: se estima desde que
+        // empieza a sonar, con margen, y solo para esta ruta.
+        clearTimeout(fallback);
+        fallback = setTimeout(() => {
+          if (token === speechTokenRef.current) {
+            setSpeaking(false);
+            if (wenStateRef.current === 'hablando') setWenMin('reposo');
+          }
+        }, Math.min(120000, Math.round(chars / 10) * 1000 + 4000));
+      } else if (result === 'failed') {
+        clearTimeout(fallback);
+        if (token === speechTokenRef.current) {
+          setSpeaking(false);
+          if (wenStateRef.current === 'hablando') setWenMin('reposo');
+        }
         showToast(tr('No pude hablar', 'Could not speak'));
       }
     }

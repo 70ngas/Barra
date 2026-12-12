@@ -161,8 +161,6 @@ body {
   color: var(--text);
   opacity: 0.92;
 }
-.wen-avatar.estado-error .wen-fondo { fill: rgba(251, 191, 36, 0.14); }
-
 .app[data-edge="bottom"] .speaking-bubble { bottom: calc(100% + 10px); }
 .app[data-edge="top"] .speaking-bubble { top: calc(100% + 10px); }
 @keyframes bubble-in {
@@ -170,61 +168,87 @@ body {
   to { opacity: 1; transform: none; }
 }
 
+/* Retrato 3D de Wen: una foto por estado con fundido, y el aura, las
+   ondas y los puntos en una capa SVG por encima. */
 .wen-avatar {
-  overflow: visible;
-  transform-box: view-box;
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
   animation: wen-flotar 4.5s ease-in-out infinite;
 }
-.wen-avatar:not(.talking) .wen-boca { animation: none; }
-.wen-avatar.estado-pensando .wen-boca,
-.wen-avatar.estado-error .wen-boca { animation: none; }
-/* Estado por estado: el dibujo no cambia, lo cambia lo que hace cada parte */
-.wen-avatar.estado-reposo .wen-ondas,
-.wen-avatar.estado-reposo .wen-punto,
-.wen-avatar.estado-reposo .wen-lazos { display: none; }
-.wen-avatar.estado-reposo .wen-boca { transform: scaleY(0.55); }
-.wen-avatar.estado-reposo .wen-fondo { display: none; }
-
-/* Puntos y anillos al escuchar (las ondas salen; aquí el aire reacciona) */
-.wen-avatar.estado-escuchando .wen-onda { animation: wen-entra 0.9s ease-in-out infinite alternate; }
-.wen-avatar.estado-pensando .wen-ondas { display: none; }
-
-.wen-avatar.estado-pensando .wen-punto { display: block; }
-.wen-avatar.estado-pensando .wen-punto { animation: wen-punto 1.2s ease-in-out infinite; }
-.wen-avatar.estado-pensando .wen-punto-2 { animation-delay: 0.2s; }
-.wen-avatar.estado-pensando .wen-punto-3 { animation-delay: 0.4s; }
-
-/* Cara de «uy»: aura ámbar que pulsa una vez y se apaga, cejas en V suave
-   y boca pequeña torcida. */
-.wen-avatar.estado-error .wen-fondo { display: block; fill: rgba(251, 191, 36, 0.12); stroke: #fbbf24; }
-.wen-avatar.estado-error .wen-aura { stroke: #fbbf24; animation: wen-error-pulso 1.6s ease-in-out 1 both; }
-.wen-avatar.estado-error .wen-onda,
-.wen-avatar.estado-error .wen-punto { display: none; }
-.wen-avatar.estado-error .wen-boca { transform: scaleY(0.8) scaleX(1.15) rotate(8deg); }
-.wen-avatar.estado-error .wen-ceja { transform-box: fill-box; transform-origin: center; }
-.wen-avatar.estado-error .wen-ceja:first-child { transform: rotate(-8deg); }
-.wen-avatar.estado-error .wen-ceja:last-child { transform: rotate(8deg); }
-
-/* Sin fondo propio: el rectángulo oscuro oscurecía a Wen dentro
-   de la burbuja; la burbuja ya pone su fondo. */
-.wen-fondo { display: none; }
-
-.wen-punto {
-  fill: var(--accent);
-  opacity: 0.25;
-  transform-box: fill-box;
-  transform-origin: center;
+.wen-retrato {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #141d52;
 }
-.wen-lazo-arco {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  opacity: 0.7;
+.wen-foto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+  user-select: none;
 }
-@keyframes wen-entra { from { opacity: 0.15; } to { opacity: 0.95; } }
-@keyframes wen-punto { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
-@keyframes wen-error-pulso { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.7; } }
+.wen-foto.activa { opacity: 1; }
+/* Fundidos rápidos donde manda el gesto: la boca al hablar y el parpadeo. */
+.wen-avatar.estado-hablando .wen-foto { transition-duration: 0.09s; }
+.wen-foto.foto-parpadeo { transition-duration: 0.06s; }
+/* Movimiento por estado, para que no sea una foto quieta:
+   atenta e inclinada hacia ti al escuchar, con el cuerpo siguiendo el
+   nivel de tu voz; balanceo suave al pensar; respiro en reposo y una
+   sacudida corta en el error. */
+.wen-avatar.estado-escuchando .wen-retrato {
+  transform-origin: 50% 62%;
+  transform: rotate(-2deg) scale(calc(1 + var(--nivel, 0.12) * 0.03));
+  transition: transform 0.15s ease;
+}
+.wen-avatar.estado-pensando .wen-retrato {
+  transform-origin: 50% 62%;
+  animation: wen-pensar-balanceo 3s ease-in-out infinite alternate;
+}
+.wen-avatar.estado-reposo .wen-retrato {
+  animation: wen-respirar 4.5s ease-in-out infinite alternate;
+}
+.wen-avatar.estado-error .wen-retrato {
+  transform-origin: 50% 62%;
+  animation: wen-error-sacudida 0.5s ease-in-out 1;
+}
+@keyframes wen-pensar-balanceo {
+  from { transform: rotate(-1.4deg) translateY(0); }
+  to { transform: rotate(1.4deg) translateY(-1px); }
+}
+@keyframes wen-respirar {
+  from { transform: scale(1); }
+  to { transform: scale(1.012); }
+}
+@keyframes wen-error-sacudida {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-2.5deg); }
+  60% { transform: rotate(2deg); }
+}
+/* Al hablar, el retrato respira con la cadencia de la voz; la boca abierta
+   ya la pone la foto de ese estado. */
+.wen-avatar.talking .wen-foto.activa {
+  transform-origin: 50% 68%;
+  animation: wen-habla-retrato 0.42s ease-in-out infinite alternate;
+}
+@keyframes wen-habla-retrato {
+  from { transform: scale(1); }
+  to { transform: scale(1.018) translateY(-0.5px); }
+}
+.wen-capa {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
 .wen-aura {
   fill: none;
   stroke: var(--accent);
@@ -235,31 +259,13 @@ body {
   animation: wen-aura 2s ease-in-out infinite;
 }
 /* Al escuchar el aura sigue tu voz: crece y brilla con el nivel del micro
-   (0–1, suavizado en WenAvatar). Habla más fuerte, el aura respira más. */
+   (0-1, suavizado en WenAvatar). Habla más fuerte, el aura respira más. */
 .wen-avatar.estado-escuchando .wen-aura {
   animation: none;
   transform: scale(calc(1 + var(--nivel, 0.12) * 0.45));
   opacity: calc(0.25 + var(--nivel, 0.12) * 0.65);
   stroke-width: calc(1 + var(--nivel, 0.12) * 1.6);
 }
-.wen-pelo { fill: #2a1c2e; }
-.wen-luz { fill: #4a3050; opacity: 0.75; }
-.wen-piel { fill: #f3d7c2; }
-.wen-oreja { fill: #e8bfa6; }
-.wen-cuerpo { fill: #223a5e; }
-.wen-cuello { fill: #e2bda6; }
-.wen-collar { fill: none; stroke: var(--accent); stroke-width: 2.4; opacity: 0.8; }
-.wen-lazo { fill: var(--accent); }
-.wen-ceja { fill: none; stroke: #5b4438; stroke-width: 2; stroke-linecap: round; }
-.wen-cejas { animation: wen-ceja 3s ease-in-out infinite; }
-.wen-ojo { transform-box: fill-box; transform-origin: center; animation: wen-parpadeo 5.2s infinite; }
-.wen-sclera { fill: #fffaf5; }
-.wen-iris { fill: #3b82f6; }
-.wen-pupila { fill: #101828; }
-.wen-brillo { fill: #fff; }
-.wen-brillo-2 { opacity: 0.55; }
-.wen-mejilla { fill: #e88fa6; opacity: 0.28; }
-.wen-nariz { fill: none; stroke: #c99b82; stroke-width: 1.6; stroke-linecap: round; }
 .wen-onda {
   fill: none;
   stroke: var(--accent);
@@ -269,21 +275,46 @@ body {
   animation: wen-pulso 0.9s ease-in-out infinite alternate;
 }
 .wen-ondas .wen-onda:nth-child(2) { animation-delay: 0.25s; }
-.wen-boca {
-  fill: #a94663;
+/* Al escuchar las ondas entran hacia ella; en reposo, pensando y error
+   no hay ondas. */
+.wen-avatar.estado-escuchando .wen-onda { animation: wen-entra 0.9s ease-in-out infinite alternate; }
+.wen-avatar.estado-reposo .wen-ondas,
+.wen-avatar.estado-pensando .wen-ondas,
+.wen-avatar.estado-error .wen-ondas { display: none; }
+.wen-punto {
+  display: none;
+  fill: var(--accent);
+  opacity: 0.25;
   transform-box: fill-box;
   transform-origin: center;
-  animation: wen-habla 0.42s ease-in-out infinite alternate;
 }
-.wen-avatar:not(.talking) .wen-boca,
-.wen-avatar.estado-pensando .wen-boca,
-.wen-avatar.estado-error .wen-boca { animation: none; }
+.wen-avatar.estado-pensando .wen-punto {
+  display: block;
+  animation: wen-punto 1.2s ease-in-out infinite;
+}
+.wen-avatar.estado-pensando .wen-punto-2 { animation-delay: 0.2s; }
+.wen-avatar.estado-pensando .wen-punto-3 { animation-delay: 0.4s; }
+/* Error: aura ámbar que pulsa una vez y se apaga; la cara de «uy» ya la
+   pone la foto de ese estado. */
+.wen-avatar.estado-error .wen-aura {
+  stroke: #fbbf24;
+  animation: wen-error-pulso 1.6s ease-in-out 1 both;
+}
+@keyframes wen-entra { from { opacity: 0.15; } to { opacity: 0.95; } }
+@keyframes wen-punto { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+@keyframes wen-error-pulso { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.7; } }
 @keyframes wen-flotar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes wen-aura { 0%, 100% { transform: scale(1); opacity: 0.2; } 50% { transform: scale(1.06); opacity: 0.55; } }
-@keyframes wen-ceja { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
-@keyframes wen-parpadeo { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.08); } 97% { transform: scaleY(1); } }
 @keyframes wen-pulso { from { opacity: 0.2; } to { opacity: 0.95; } }
-@keyframes wen-habla { from { transform: scaleY(0.4); } to { transform: scaleY(1.25); } }
+
+/* Cara en miniatura en el botón de voz: recorte cerrado a la cara. */
+.wen-avatar.mini { animation: none; display: block; }
+.wen-avatar.mini .wen-retrato { inset: 0; }
+.wen-avatar.mini .wen-foto {
+  opacity: 1;
+  transform: scale(1.65);
+  transform-origin: 50% 38%;
+}
 
 /* Dock styling - dynamic width based on widgets */
 .dock {
@@ -317,12 +348,6 @@ body {
   gap: 0;
 }
 .dock.muchos .tile .lines { display: none; }
-
-/* Cara en miniatura en el botón de voz, recortada al botón. */
-.wen-avatar.mini { animation: none; display: block; overflow: hidden; }
-.wen-avatar.mini .wen-aura, .wen-avatar.mini .wen-cuerpo,
-.wen-avatar.mini .wen-fondo, .wen-avatar.mini .wen-ondas,
-.wen-avatar.mini .wen-punto { display: none; }
 
 .widgets {
   display: inline-flex;
@@ -851,10 +876,13 @@ h3 {
   .face-aura, .face.mood-talking .face-tilt, .face.mood-talking .face-brow, .voice-bars i {
     animation: none !important;
   }
-  .wen-avatar, .wen-aura, .wen-cejas, .wen-ojo, .wen-onda, .wen-boca,
-  .wen-punto, .wen-lazo-arco {
+  .wen-avatar, .wen-aura, .wen-onda, .wen-punto,
+  .wen-avatar.talking .wen-foto.activa {
     animation: none !important;
   }
+  .wen-foto { transition: none; }
+  .wen-retrato { animation: none !important; transition: none; }
+  .wen-avatar.estado-escuchando .wen-retrato { transform: none; }
   .wen-aura { opacity: 0.45; }
   /* Sin seguimiento del micro: aura quieta aunque el estado sea escuchando */
   .wen-avatar.estado-escuchando .wen-aura { transform: none; opacity: 0.45; stroke-width: 1; }

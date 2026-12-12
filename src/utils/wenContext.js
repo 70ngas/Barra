@@ -7,6 +7,15 @@
 
 const pad2 = n => String(n).padStart(2, '0');
 
+const DESCRIPTIONS_EN = {
+  0: 'Clear', 1: 'Partly cloudy', 2: 'Cloudy', 3: 'Overcast',
+  45: 'Fog', 48: 'Fog', 51: 'Drizzle', 53: 'Drizzle', 55: 'Heavy drizzle',
+  61: 'Rain', 63: 'Rain', 65: 'Heavy rain', 71: 'Snow', 73: 'Snow',
+  75: 'Heavy snow', 80: 'Showers', 81: 'Showers', 82: 'Heavy showers',
+  95: 'Storm',
+};
+const describeCodeEn = code => DESCRIPTIONS_EN[code] || 'Changing weather';
+
 function fmtDateTime(value) {
   const d = new Date(value);
   if (isNaN(d.getTime())) return '';
@@ -156,20 +165,23 @@ export function buildModuleContext({
       : `Clima: sin datos (${weather.error === 'notfound' ? 'ciudad no encontrada' : 'sin conexión'})`);
   } else if (weather && weather.temp != null) {
     const bits = [];
-    if (weather.desc) bits.push(weather.desc);
+    // weather.desc viene siempre en español del hook: en inglés se
+    // describe desde el código, como hace el panel Clima.
+    const desc = en ? describeCodeEn(weather.code) : weather.desc;
+    if (desc) bits.push(desc);
     // «grados» con letras: con el símbolo ° la voz leía «segundo grado».
     if (weather.max != null && weather.min != null) {
       bits.push(en
         ? `high ${weather.max} degrees, low ${weather.min} degrees`
         : `máxima de ${weather.max} grados, mínima de ${weather.min} grados`);
     }
-    if (weather.humidity != null) bits.push(en ? `humidity ${weather.humidity}%` : `humedad del ${weather.humidity} por ciento`);
-    if (weather.wind != null) bits.push(en ? `wind ${weather.wind} km/h` : `viento de ${weather.wind} kilómetros por hora`);
-    if (weather.rainProb != null) bits.push(en ? `rain probability ${weather.rainProb}%` : `probabilidad de lluvia del ${weather.rainProb} por ciento`);
+    if (weather.humidity != null) bits.push(en ? `humidity ${weather.humidity} percent` : `humedad del ${weather.humidity} por ciento`);
+    if (weather.wind != null) bits.push(en ? `wind ${weather.wind} kilometres per hour` : `viento de ${weather.wind} kilómetros por hora`);
+    if (weather.rainProb != null) bits.push(en ? `rain probability ${weather.rainProb} percent` : `probabilidad de lluvia del ${weather.rainProb} por ciento`);
     const place = weather.city ? ` (${weather.city})` : '';
     lines.push(en
-      ? `Current weather${place}: ${weather.temp} degrees, ${bits.join(', ')}`
-      : `Clima ahora${place}: ${weather.temp} grados, ${bits.join(', ')}`);
+      ? `Current weather, only for${place}: ${weather.temp} degrees, ${bits.join(', ')}`
+      : `Clima ahora, solo en${place}: ${weather.temp} grados, ${bits.join(', ')}`);
   }
 
   return lines.join('\n');
