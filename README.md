@@ -6,7 +6,7 @@
 
 Descarga el instalador (`Barra_0.6.12_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
 
-![Vista de Barra con sus módulos](docs/assets/hero.png)
+![Vista de Barra con sus módulos](docs/assets/hero.svg)
 
 ## English
 
