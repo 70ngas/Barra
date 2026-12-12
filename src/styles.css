@@ -326,6 +326,9 @@ body {
 
 /* Cara en miniatura en el botón de voz, recortada al botón. */
 .wen-avatar.mini { animation: none; display: block; overflow: hidden; }
+.wen-avatar.mini .wen-aura, .wen-avatar.mini .wen-cuerpo,
+.wen-avatar.mini .wen-fondo, .wen-avatar.mini .wen-ondas,
+.wen-avatar.mini .wen-punto { display: none; }
 
 .widgets {
   display: inline-flex;

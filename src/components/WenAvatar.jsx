@@ -65,7 +65,7 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
       className={'wen-avatar estado-' + safeState + (talking ? ' talking' : '') + (mini ? ' mini' : '')}
       width={size}
       height={size}
-      viewBox={mini ? '22 8 76 76' : '0 0 120 120'}
+      viewBox={mini ? '26 14 68 68' : '0 0 120 120'}
       role="img"
       aria-label={text}
       data-state={safeState}

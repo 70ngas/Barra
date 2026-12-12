@@ -1056,7 +1056,6 @@ export default function App() {
     });
 
     if (speak) {
-      showToast(tr('Hablando…', 'Speaking…'));
       const token = ++speechTokenRef.current;
       speakingSinceRef.current = Date.now();
       clearTimeout(speakingTimerRef.current);
@@ -1098,7 +1097,6 @@ export default function App() {
   // ── Voz: proveedor de la API si hay modelo de voz; en caso contrario Whisper local + navegador ──
   const handleTranscript = text => {
     if (!text?.trim()) return;
-    showToast(tr('Escuchado: ', 'Heard: ') + text);
     sendChatRef.current(text, true);
   };
 
@@ -1124,7 +1122,6 @@ export default function App() {
       srRef.current = sr;
       setListening(true);
       sr.start();
-      showToast(tr('Dictando con el navegador…', 'Dictating with the browser…'));
       return true;
     } catch {
       setListening(false);
@@ -1407,7 +1404,7 @@ export default function App() {
             title={voiceLabel} aria-label={voiceLabel} aria-pressed={listening}>
             {listening
               ? <Square size={14} fill="currentColor" />
-              : <WenAvatar size={26} mini estado={wenState} lang={lang} />}
+              : <WenAvatar size={26} mini estado="reposo" lang={lang} />}
           </button>
           <div className="sep" data-tauri-drag-region />
           <div className="widgets">
