@@ -10,7 +10,7 @@ Descarga el instalador (`Barra_0.6.12_x64-setup.exe`) desde [Releases](https://g
 
 ## English
 
-Barra is a floating dock for Windows 10/11 that lives alongside your taskbar and puts what you check every day at the edge of your screen: Wen, its AI assistant, voice dictation, music controls, system stats, calendar, tasks, notes, weather and more. Interface in Spanish and English. No account, no telemetry — everything runs locally.
+Barra is a floating dock for Windows 10/11 that lives alongside your taskbar and puts what you check every day at the edge of your screen: Wen, its AI assistant with an animated 3D portrait, voice dictation, music controls, system stats, calendar, tasks, notes, full weather and more. Interface in Spanish and English, and Wen works in both. No account, no telemetry — everything runs locally.
 It updates itself: when a new release is out, an arrow appears in the bar and a button in Settings → Updates.
 
 Download the installer (`Barra_0.6.12_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
@@ -21,12 +21,16 @@ Barra es una aplicación de escritorio que coloca una **barra inteligente** en e
 
 Los módulos muestran información **en vivo** y se pueden añadir, quitar y reordenar desde el botón `+`, arrastrando y soltando o con Ctrl+←/→.
 
-Su asistente, **Wen**, tiene cara animada en el dock y en su panel, memoria local — recuerda tu nombre y saluda según la hora, tus tareas y tus próximos eventos — y responde por voz y por chat.
+Su asistente, **Wen**, tiene un retrato 3D animado en el dock y en su panel —parpadea, mira al pensar, articula al hablar y se inclina atenta cuando le hablas—, memoria local de lo que le pides recordar, y responde por voz y por chat en español e inglés.
 ![Wen in action](docs/assets/wen-demo-en.gif)
 Wen in action: she listens, reminds you and keeps you on track — at the edge of your screen.
 
 ## Novedades en la 0.6.12
 
+- **Wen estrena retrato 3D:** un retrato por estado —reposo, escuchando, pensando, hablando y error— con movimiento natural: parpadeo irregular, mirada que se mueve al pensar, boca que articula al hablar, respiración en reposo y el aura reaccionando al nivel real del micrófono. Respeta «reducir movimiento» de Windows.
+- **Clima completo y consultado:** Wen da temperatura, estado, máxima, mínima, humedad, viento y probabilidad de lluvia de cualquier ciudad, y en preguntas de clima consulta siempre los datos en vivo en vez de contestar de memoria.
+- **Wen sabe presentarse:** tiene identidad propia en su prompt —«Soy Wen, la asistente de Barra»—, en español e inglés, y no te llama por un nombre inventado si no lo sabe.
+- **Paridad español/inglés:** prompt, herramientas y contexto de módulos van en el idioma de la interfaz.
 - **Wen es el indicador de estado:** su burbuja acompaña todo el ciclo de voz —escucha inclinada hacia ti con el aura reaccionando al nivel real del micrófono, piensa con la mirada al lado y los puntos suspensivos, y habla hasta terminar la frase—. Adiós a los textos flotantes «Escuchando…» y «Hablando…»; si algo falla, lo dice ella en su burbuja. Puedes interrumpirla con el micrófono o con Esc.
 - **Su cara en el botón de voz:** la miniatura de Wen sustituye al icono del micrófono.
 - **Respuestas más naturales:** cuenta los datos de los módulos con sus palabras («hace 2 horas», «mañana a las 10», «2 grados»), saluda cuando la saludas —también por su nombre— y suena menos seca.
@@ -89,7 +93,7 @@ Wen in action: she listens, reminds you and keeps you on track — at the edge o
 
 | Módulo | Qué hace |
 |---|---|
-| **Asistente (Wen)** | Chat con cualquier API compatible con OpenAI, con tus datos locales como contexto. Cara animada, memoria local y acciones por voz. |
+| **Asistente (Wen)** | Chat con cualquier API compatible con OpenAI o modelo local (Ollama), con tus datos locales como contexto. Retrato 3D animado, memoria local y acciones por voz, en español e inglés. |
 | **Voz** | Dictado por micrófono y respuesta hablada con voz natural (Elvira, Edge TTS). Grabación de hasta 15 s. |
 | **Música** | Control global de reproducción mediante Windows SMTC (Spotify, Edge, VLC…). |
 | **Sistema** | CPU, RAM y GPU reales, con alerta si se superan los umbrales. Controles rápidos. |
