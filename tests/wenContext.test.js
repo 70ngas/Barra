@@ -52,3 +52,16 @@ test('cuotas y eventos con iCal quedan resumidos', () => {
   assert.match(ctx, /Cuotas IA: 8\/10 peticiones/);
   assert.match(ctx, /Próximos eventos \(incluye iCal\): Dentista \(mañana a las 09:30 iCal\)/);
 });
+
+test('in English the whole context is English, weather included', () => {
+  const ctx = buildModuleContext({
+    lang: 'en',
+    now: NOW,
+    weather: {
+      city: 'Madrid', temp: 12, code: 0, desc: 'Despejado', max: 18, min: 6,
+      humidity: 55, wind: 14, rainProb: 10,
+    },
+  });
+  assert.match(ctx, /Current weather, only for \(Madrid\): 12 degrees, Clear, high 18 degrees, low 6 degrees, humidity 55 percent, wind 14 kilometres per hour, rain probability 10 percent/);
+  assert.doesNotMatch(ctx, /Despejado|grados|humedad|viento|lluvia/);
+});
