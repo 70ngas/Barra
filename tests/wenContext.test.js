@@ -38,7 +38,7 @@ test('el clima lleva los datos completos del módulo, no solo la temperatura', (
       humidity: 55, wind: 14, rainProb: 10,
     },
   });
-  assert.match(ctx, /Clima ahora \(Madrid\): 12 grados, Despejado, máxima de 18 grados, mínima de 6 grados, humedad del 55 por ciento, viento de 14 kilómetros por hora, probabilidad de lluvia del 10 por ciento/);
+  assert.match(ctx, /Clima ahora, solo en \(Madrid\): 12 grados, Despejado, máxima de 18 grados, mínima de 6 grados, humedad del 55 por ciento, viento de 14 kilómetros por hora, probabilidad de lluvia del 10 por ciento/);
 });
 
 test('cuotas y eventos con iCal quedan resumidos', () => {

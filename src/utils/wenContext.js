@@ -168,8 +168,8 @@ export function buildModuleContext({
     if (weather.rainProb != null) bits.push(en ? `rain probability ${weather.rainProb}%` : `probabilidad de lluvia del ${weather.rainProb} por ciento`);
     const place = weather.city ? ` (${weather.city})` : '';
     lines.push(en
-      ? `Current weather${place}: ${weather.temp} degrees, ${bits.join(', ')}`
-      : `Clima ahora${place}: ${weather.temp} grados, ${bits.join(', ')}`);
+      ? `Current weather, only for${place}: ${weather.temp} degrees, ${bits.join(', ')}`
+      : `Clima ahora, solo en${place}: ${weather.temp} grados, ${bits.join(', ')}`);
   }
 
   return lines.join('\n');
