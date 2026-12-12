@@ -13,7 +13,7 @@ test('incluye la actividad real de GitHub con repo y fecha', () => {
     ],
     githubLabel: t => ({ PushEvent: 'push' }[t] || t),
   });
-  assert.match(ctx, /GitHub \(70ngas\): push en 70ngas\/Barra/);
+  assert.match(ctx, /GitHub \(70ngas\): push en Barra/);
 });
 
 test('sin usuario de GitHub lo dice en vez de inventar', () => {
@@ -38,7 +38,7 @@ test('el clima lleva los datos completos del módulo, no solo la temperatura', (
       humidity: 55, wind: 14, rainProb: 10,
     },
   });
-  assert.match(ctx, /Clima ahora \(Madrid\): 12°, Despejado, máx 18°, mín 6°, humedad 55%, viento 14 km\/h, probabilidad de lluvia 10%/);
+  assert.match(ctx, /Clima ahora \(Madrid\): 12 grados, Despejado, máxima de 18 grados, mínima de 6 grados, humedad del 55 por ciento, viento de 14 kilómetros por hora, probabilidad de lluvia del 10 por ciento/);
 });
 
 test('cuotas y eventos con iCal quedan resumidos', () => {
@@ -50,5 +50,5 @@ test('cuotas y eventos con iCal quedan resumidos', () => {
     ],
   });
   assert.match(ctx, /Cuotas IA: 8\/10 peticiones/);
-  assert.match(ctx, /Próximos eventos \(incluye iCal\): Dentista \(12\/12 09:30 iCal\)/);
+  assert.match(ctx, /Próximos eventos \(incluye iCal\): Dentista \(mañana a las 09:30 iCal\)/);
 });
