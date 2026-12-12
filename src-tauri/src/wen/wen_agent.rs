@@ -1453,10 +1453,10 @@ async fn call_ollama_chat(
         "model": cfg.model,
         "messages": clean_messages,
         "stream": false,
-        "keep_alive": "5m",
+        "keep_alive": "30m",
         "options": {
             "num_ctx": 4096,
-            "num_predict": 320,
+            "num_predict": 160,
             "temperature": 0.3
         }
     });
@@ -1654,6 +1654,27 @@ fn local_reply(text: &str, lang: &str) -> Option<String> {
     } else {
         format!("Hoy es {}.", date)
     })
+}
+
+/// Calienta el modelo de Ollama en segundo plano: se llama al pulsar el
+/// micro, para que la carga ocurra mientras el usuario habla y Whisper
+/// transcribe, no cuando ya espera la respuesta. Sin prompt, Ollama solo
+/// carga el modelo en memoria y respeta el keep_alive.
+pub async fn warmup() {
+    let cfg = crate::load_ai_config();
+    let Some(native_url) = ollama_chat_url(cfg.base_url.trim()) else { return };
+    let root = native_url.trim_end_matches("/api/chat");
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(3))
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+    let _ = client
+        .post(format!("{root}/api/generate"))
+        .header("Content-Type", "application/json")
+        .json(&serde_json::json!({ "model": cfg.model, "keep_alive": "30m" }))
+        .send()
+        .await;
 }
 
 pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> WenResult {

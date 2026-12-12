@@ -1233,6 +1233,7 @@ export default function App() {
       return;
     }
 
+    invoke('wen_warmup').catch(() => {}); // qwen se carga mientras hablas
     setListening(true);
     setWenFrase(''); // ciclo nuevo: se olvida la frase del error anterior
     setWenMin('escuchando');
