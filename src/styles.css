@@ -195,6 +195,42 @@ body {
   user-select: none;
 }
 .wen-foto.activa { opacity: 1; }
+/* Fundidos rápidos donde manda el gesto: la boca al hablar y el parpadeo. */
+.wen-avatar.estado-hablando .wen-foto { transition-duration: 0.09s; }
+.wen-foto.foto-parpadeo { transition-duration: 0.06s; }
+/* Movimiento por estado, para que no sea una foto quieta:
+   atenta e inclinada hacia ti al escuchar, con el cuerpo siguiendo el
+   nivel de tu voz; balanceo suave al pensar; respiro en reposo y una
+   sacudida corta en el error. */
+.wen-avatar.estado-escuchando .wen-retrato {
+  transform-origin: 50% 62%;
+  transform: rotate(-2deg) scale(calc(1 + var(--nivel, 0.12) * 0.03));
+  transition: transform 0.15s ease;
+}
+.wen-avatar.estado-pensando .wen-retrato {
+  transform-origin: 50% 62%;
+  animation: wen-pensar-balanceo 3s ease-in-out infinite alternate;
+}
+.wen-avatar.estado-reposo .wen-retrato {
+  animation: wen-respirar 4.5s ease-in-out infinite alternate;
+}
+.wen-avatar.estado-error .wen-retrato {
+  transform-origin: 50% 62%;
+  animation: wen-error-sacudida 0.5s ease-in-out 1;
+}
+@keyframes wen-pensar-balanceo {
+  from { transform: rotate(-1.4deg) translateY(0); }
+  to { transform: rotate(1.4deg) translateY(-1px); }
+}
+@keyframes wen-respirar {
+  from { transform: scale(1); }
+  to { transform: scale(1.012); }
+}
+@keyframes wen-error-sacudida {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-2.5deg); }
+  60% { transform: rotate(2deg); }
+}
 /* Al hablar, el retrato respira con la cadencia de la voz; la boca abierta
    ya la pone la foto de ese estado. */
 .wen-avatar.talking .wen-foto.activa {
@@ -845,6 +881,8 @@ h3 {
     animation: none !important;
   }
   .wen-foto { transition: none; }
+  .wen-retrato { animation: none !important; transition: none; }
+  .wen-avatar.estado-escuchando .wen-retrato { transform: none; }
   .wen-aura { opacity: 0.45; }
   /* Sin seguimiento del micro: aura quieta aunque el estado sea escuchando */
   .wen-avatar.estado-escuchando .wen-aura { transform: none; opacity: 0.45; stroke-width: 1; }

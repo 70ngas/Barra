@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { getMicLevel } from '../utils/helpers.js';
 import { WEN_IMAGENES } from '../assets/wenImagenes.js';
 
@@ -26,14 +26,19 @@ const isState = v => WEN_STATES.includes(v);
 /**
  * Retrato 3D de Wen. Recibe `estado` (reposo | escuchando | pensando |
  * hablando | error) y `lang`. Cada estado es su propio retrato y se cruzan
- * con un fundido; el aura, las ondas y los puntos van en una capa SVG por
- * encima, así siguen reaccionando sin tocar la lógica de voz.
+ * con un fundido; fotogramas extra le dan vida (parpadeo, mirada que se
+ * mueve al pensar, boca que articula al hablar) y el aura, las ondas y los
+ * puntos van en una capa SVG por encima, sin tocar la lógica de voz.
  */
 export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', label, mini = false }) {
   const safeState = isState(estado) ? estado : 'reposo';
   const text = label || (VOICE_LABELS[lang] || VOICE_LABELS.es)[safeState];
   const talking = safeState === 'hablando';
-  const auraRef = useRef(null);
+  const wrapRef = useRef(null);
+  const [parpadeo, setParpadeo] = useState(false);
+  const [alterno, setAlterno] = useState(false);
+  const reduceMotion = typeof window !== 'undefined'
+    && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   // Aura vivo al escuchar: el nivel real del micro lo infla. Media móvil con
   // ataque rápido al subir y caída lenta al bajar, con un respiro mínimo,
@@ -41,8 +46,7 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
   // y el CSS la consume; así no peleamos con la animación ni re-renderizamos.
   useEffect(() => {
     if (safeState !== 'escuchando') return;
-    const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion || !auraRef.current) return;
+    if (reduceMotion || !wrapRef.current) return;
     let raf = 0;
     let nivel = 0.12;
     let last = performance.now();
@@ -52,18 +56,60 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
       const objetivo = Math.min(1, getMicLevel() * 2.2); // ganancia: voz normal ~0,2-0,4
       const k = 1 - Math.exp(-dt / (objetivo > nivel ? 55 : 320));
       nivel += (objetivo - nivel) * k;
-      auraRef.current?.style.setProperty('--nivel', (0.12 + nivel * 0.88).toFixed(3));
+      wrapRef.current?.style.setProperty('--nivel', (0.12 + nivel * 0.88).toFixed(3));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
-      auraRef.current?.style.setProperty('--nivel', '0.12');
+      wrapRef.current?.style.setProperty('--nivel', '0.12');
     };
   }, [safeState]);
 
+  // Parpadeo irregular, como el de una persona atenta. No parpadea al
+  // pensar (ahí manda la mirada) ni en el error.
+  useEffect(() => {
+    if (reduceMotion || safeState === 'pensando' || safeState === 'error') return;
+    let timer = 0;
+    let inner = 0;
+    const schedule = () => {
+      timer = setTimeout(() => {
+        setParpadeo(true);
+        inner = setTimeout(() => { setParpadeo(false); schedule(); }, 130);
+      }, 2400 + Math.random() * 2800);
+    };
+    schedule();
+    return () => { clearTimeout(timer); clearTimeout(inner); setParpadeo(false); };
+  }, [safeState, reduceMotion]);
+
+  // Fotograma alterno: al pensar la mirada va y viene entre dos fotos para
+  // no quedarse fija mirando abajo, y al hablar la boca alterna entre
+  // abierta y casi cerrada con cadencia irregular, como al articular.
+  useEffect(() => {
+    if (reduceMotion || (safeState !== 'pensando' && safeState !== 'hablando')) {
+      setAlterno(false);
+      return;
+    }
+    let timer = 0;
+    const tick = () => {
+      setAlterno(v => !v);
+      timer = setTimeout(tick, safeState === 'pensando' ? 1500 : 150 + Math.random() * 140);
+    };
+    timer = setTimeout(tick, safeState === 'pensando' ? 1500 : 220);
+    return () => { clearTimeout(timer); setAlterno(false); };
+  }, [safeState, reduceMotion]);
+
+  const fotoActiva = parpadeo
+    ? 'parpadeo'
+    : safeState === 'pensando' && alterno
+      ? 'pensando2'
+      : safeState === 'hablando' && alterno
+        ? 'hablando2'
+        : safeState;
+
   return (
     <span
+      ref={wrapRef}
       className={'wen-avatar estado-' + safeState + (talking ? ' talking' : '') + (mini ? ' mini' : '')}
       style={{ width: size, height: size }}
       role="img"
@@ -71,10 +117,10 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
       data-state={safeState}
     >
       <span className="wen-retrato" aria-hidden="true">
-        {(mini ? ['reposo'] : WEN_STATES).map(estadoFoto => (
+        {(mini ? ['reposo', 'parpadeo'] : Object.keys(WEN_IMAGENES)).map(estadoFoto => (
           <img
             key={estadoFoto}
-            className={'wen-foto' + (estadoFoto === safeState ? ' activa' : '')}
+            className={'wen-foto foto-' + estadoFoto + (estadoFoto === fotoActiva ? ' activa' : '')}
             src={WEN_IMAGENES[estadoFoto]}
             alt=""
             draggable={false}
@@ -83,7 +129,7 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
       </span>
       {!mini && (
         <svg className="wen-capa" viewBox="0 0 120 120" aria-hidden="true">
-          <circle ref={auraRef} className="wen-aura" cx="60" cy="58" r="55" />
+          <circle className="wen-aura" cx="60" cy="58" r="55" />
           <g className="wen-ondas">
             <path className="wen-onda" d="M24 58 Q17 65 24 72" />
             <path className="wen-onda" d="M96 58 Q103 65 96 72" />
