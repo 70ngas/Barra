@@ -22,8 +22,8 @@ Barra es una aplicación de escritorio que coloca una **barra inteligente** en e
 Los módulos muestran información **en vivo** y se pueden añadir, quitar y reordenar desde el botón `+`, arrastrando y soltando o con Ctrl+←/→.
 
 Su asistente, **Wen**, tiene un retrato 3D animado en el dock y en su panel —parpadea, mira al pensar, articula al hablar y se inclina atenta cuando le hablas—, memoria local de lo que le pides recordar, y responde por voz y por chat en español e inglés.
-![Wen in action](docs/assets/wen-demo-en.gif)
-Wen in action: she listens, reminds you and keeps you on track — at the edge of your screen.
+![Wen en sus cinco estados](docs/assets/wen-estados.svg)
+Wen en sus cinco estados: reposo, escuchando, pensando, hablando y error.
 
 ## Novedades en la 0.6.12
 
