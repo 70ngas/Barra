@@ -205,15 +205,9 @@ body {
 .wen-avatar.estado-error .wen-ceja:first-child { transform: rotate(-8deg); }
 .wen-avatar.estado-error .wen-ceja:last-child { transform: rotate(8deg); }
 
-/* La burbuja con fondo propio (cristal esmerilado) */
-.wen-fondo {
-  fill: rgba(15, 23, 42, 0.55);
-  stroke: rgba(255, 255, 255, 0.16);
-  stroke-width: 1;
-  backdrop-filter: blur(12px);
-}
-.wen-avatar.estado-hablando .wen-fondo,
-.wen-avatar.estado-escuchando .wen-fondo { display: block; }
+/* Sin fondo propio: el rectángulo oscuro oscurecía a Wen dentro
+   de la burbuja; la burbuja ya pone su fondo. */
+.wen-fondo { display: none; }
 
 .wen-punto {
   fill: var(--accent);
