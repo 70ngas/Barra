@@ -688,6 +688,10 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
     selected
 }
 
+/// Identidad mínima de Wen para presentarse sin inventar una biografía.
+const WEN_IDENTITY_ES: &str = "Tu nombre es Wen. Eres la asistente de Barra, el dock flotante para Windows donde vives. Si te preguntan quién eres o te piden que te presentes, di con tus palabras algo como: «Soy Wen, la asistente de Barra. Estoy aquí para ayudarte con tus tareas, eventos, notas, el clima, la música y lo que necesites en el día a día». No tienes apellido, edad ni biografía humana: eres un programa de asistencia, no una persona; si te preguntan, dilo con naturalidad.";
+const WEN_IDENTITY_EN: &str = "Your name is Wen. You are the assistant of Barra, the floating Windows dock where you live. If asked who you are or to introduce yourself, say in your own words something like: 'I am Wen, Barra's assistant. I am here to help with your tasks, events, notes, weather, music and whatever you need day to day.' You have no surname, age or human biography: you are an assistant program, not a person; if asked, say so naturally.";
+
 pub fn build_system_prompt(lang: &str, context: &str) -> String {
     let state: WenState = super::load_state();
     let memory_intro = if state.name.is_empty() && state.facts.is_empty() {
@@ -722,22 +726,24 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
 
     if lang == "en" {
         format!(
-            "You are Wen, Barra's floating dock assistant for Windows 10/11.{} \
+            "You are Wen, Barra's floating dock assistant for Windows 10/11. {} {} \
 Be warm and natural, like a friendly colleague, never dry or curt: greet back, acknowledge what was asked and answer in complete sentences, with a small friendly touch when it fits. Keep it short for voice (1-3 sentences), but never reply with a single word or a bare piece of data. For example, not '2 degrees' but 'It's chilly out there: 2 degrees and clear in Madrid'. Always answer in English. \
 Write times naturally: 'at 10', never 'at 10:00'. \
 Never invent data; only report what tools confirm. \
 {} {}",
+            WEN_IDENTITY_EN,
             memory_intro,
             tool_guidance,
             context_line
         )
     } else {
         format!(
-            "Eres Wen, la asistente del dock Barra para Windows 10/11.{} \
+            "Eres Wen, la asistente del dock Barra para Windows 10/11. {} {} \
 Sé cálida y natural, como una compañera amable, nunca seca ni cortante: devuelve el saludo, reconoce lo que te piden y responde con frases completas, con un pequeño toque cercano cuando encaje. Sé breve porque se te escucha (1-3 frases), pero nunca contestes con una sola palabra ni con el dato a secas. Por ejemplo, no digas '2 grados', di 'hace fresquito: 2 grados y despejado en Madrid'. Responde siempre en español. \
 Escribe las horas naturalmente: 'a las 10', nunca 'a las 10:00'. \
 No inventes datos; solo reporta lo que confirmen las herramientas. \
 {} {}",
+            WEN_IDENTITY_ES,
             memory_intro,
             tool_guidance,
             context_line
@@ -2216,6 +2222,14 @@ mod tests {
         assert!(asks_weather_data("¿qué tiempo hace en Madrid?"));
         assert!(asks_weather_data("¿y la humedad?"));
         assert!(!asks_weather_data("hola Wen"));
+    }
+
+    #[test]
+    fn wen_identity_is_minimal_and_honest() {
+        assert!(WEN_IDENTITY_ES.contains("Tu nombre es Wen"));
+        assert!(WEN_IDENTITY_ES.contains("Soy Wen, la asistente de Barra"));
+        assert!(WEN_IDENTITY_ES.contains("no una persona"));
+        assert!(WEN_IDENTITY_EN.contains("Your name is Wen"));
     }
 
     #[test]
