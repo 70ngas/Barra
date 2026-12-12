@@ -132,8 +132,9 @@ body {
   position: relative;
   display: flex;
   justify-content: center;
-  width: max-content;
-  max-width: 100%;
+  /* Ancho completo, no de contenido: con todos los módulos el dock
+     desbordaba por ambos lados y los primeros quedaban fuera. */
+  width: 100%;
 }
 
 .speaking-bubble {
@@ -308,6 +309,23 @@ body {
 .dock::-webkit-scrollbar {
   display: none;
 }
+
+/* Los módulos no se encogen ni se cortan: si no caben, el dock
+   se desplaza horizontalmente (rueda del ratón). */
+.dock > *, .widgets > *, .dock-actions > * { flex: 0 0 auto; }
+
+/* Con muchos módulos la barra pasa sola a iconos sin texto para
+   que quepan todos a la vista. El nombre sigue en el tooltip. */
+.dock.muchos .tile {
+  width: var(--th);
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+.dock.muchos .tile .lines { display: none; }
+
+/* Cara en miniatura en el botón de voz, recortada al botón. */
+.wen-avatar.mini { animation: none; display: block; overflow: hidden; }
 
 .widgets {
   display: inline-flex;
@@ -1334,6 +1352,8 @@ h3 {
 .modal.picker {
   width: 580px;
   max-width: calc(100vw - 32px);
+  /* Con los 12 módulos en dos columnas no debe salir barra vertical. */
+  max-height: min(640px, calc(100vh - 32px));
 }
 
 .picker-grid {

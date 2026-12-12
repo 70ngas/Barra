@@ -13,6 +13,54 @@ function fmtDateTime(value) {
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
+// Tiempos como los diría una persona («hace 2 horas», «ayer por la
+// tarde», «mañana a las 10:00»): con fechas exactas Wen leía la lista
+// literal y sonaba a robot.
+function dayDiff(d, now) {
+  const a = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const b = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((a - b) / 86400000);
+}
+
+function partOfDay(d, en) {
+  const h = d.getHours();
+  if (en) return h < 12 ? 'morning' : h < 21 ? 'afternoon' : 'evening';
+  return h < 12 ? 'mañana' : h < 21 ? 'tarde' : 'noche';
+}
+
+function fmtRelativePast(value, now, en) {
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return '';
+  const mins = Math.round((now - d) / 60000);
+  if (mins < 2) return en ? 'just now' : 'hace un momento';
+  if (mins < 60) return en ? `${mins} minutes ago` : `hace ${mins} minutos`;
+  const days = dayDiff(d, now);
+  if (days === 0) {
+    const hours = Math.round(mins / 60);
+    return en
+      ? `${hours} hour${hours === 1 ? '' : 's'} ago`
+      : `hace ${hours} hora${hours === 1 ? '' : 's'}`;
+  }
+  if (days === -1) return en ? `yesterday ${partOfDay(d, en)}` : `ayer por la ${partOfDay(d, en)}`;
+  if (days === -2) return en ? 'the day before yesterday' : 'anteayer';
+  return en ? `${-days} days ago` : `hace ${-days} días`;
+}
+
+function fmtRelativeFuture(value, now, en) {
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return '';
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const days = dayDiff(d, now);
+  if (days === 0) return en ? `today at ${time}` : `hoy a las ${time}`;
+  if (days === 1) return en ? `tomorrow at ${time}` : `mañana a las ${time}`;
+  if (days === 2) return en ? `the day after tomorrow at ${time}` : `pasado mañana a las ${time}`;
+  if (days > 2 && days < 7) {
+    const weekday = d.toLocaleDateString(en ? 'en-GB' : 'es-ES', { weekday: 'long' });
+    return en ? `on ${weekday} at ${time}` : `el ${weekday} a las ${time}`;
+  }
+  return fmtDateTime(value);
+}
+
 function fmtCountdown(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));
   return `${Math.floor(s / 60)}:${pad2(s % 60)}`;
@@ -33,6 +81,12 @@ export function buildModuleContext({
   const en = lang === 'en';
   const lines = [];
 
+  // Cómo contar estos datos: sin esto el modelo recitaba la lista tal
+  // cual, fechas incluidas, y sonaba a robot.
+  lines.push(en
+    ? 'Live data from Barra modules (use it only when it is relevant or asked about; a greeting is answered with a greeting, not with data; tell it in your own words, briefly and naturally, like a person; never read the list out loud; give an exact figure only if asked):'
+    : 'Datos en vivo de los módulos de Barra (úsalos solo si vienen a cuento o te preguntan por ellos; a un saludo se responde saludando, no con datos; cuéntalos con tus palabras, breve y natural, como una persona; nunca leas la lista tal cual; da el dato exacto solo si te lo piden):');
+
   // GitHub: usuario y actividad ya descargada por el módulo.
   const user = String(githubUser || '').trim();
   if (!user) {
@@ -44,11 +98,12 @@ export function buildModuleContext({
   } else if (!githubEvents?.length) {
     lines.push(en ? `GitHub (${user}): no recent activity` : `GitHub (${user}): sin actividad reciente`);
   } else {
-    const parts = githubEvents.slice(0, 5).map(ev => {
+    const parts = githubEvents.slice(0, 3).map(ev => {
       const label = githubLabel ? githubLabel(ev.type) : ev.type;
-      const repo = ev.repo?.name || '?';
-      const when = fmtDateTime(ev.created_at);
-      return when ? `${label} en ${repo} (${when})` : `${label} en ${repo}`;
+      // Solo el nombre del repo: «Barra» suena humano, «70ngas/Barra» no.
+      const repo = (ev.repo?.name || '?').split('/').pop();
+      const when = fmtRelativePast(ev.created_at, now, en);
+      return when ? `${label} en ${repo}, ${when}` : `${label} en ${repo}`;
     });
     lines.push(en ? `GitHub (${user}): ${parts.join('; ')}` : `GitHub (${user}): ${parts.join('; ')}`);
   }
@@ -85,7 +140,7 @@ export function buildModuleContext({
   const evs = (upcomingEvents || []).slice(0, 3);
   if (evs.length) {
     const parts = evs.map(ev => {
-      const when = fmtDateTime(ev.start);
+      const when = fmtRelativeFuture(ev.start, now, en);
       const src = ev.source === 'Google iCal' ? ' iCal' : '';
       return when ? `${ev.title || '?'} (${when}${src})` : `${ev.title || '?'}`;
     });
@@ -102,16 +157,19 @@ export function buildModuleContext({
   } else if (weather && weather.temp != null) {
     const bits = [];
     if (weather.desc) bits.push(weather.desc);
+    // «grados» con letras: con el símbolo ° la voz leía «segundo grado».
     if (weather.max != null && weather.min != null) {
-      bits.push(en ? `high ${weather.max}°, low ${weather.min}°` : `máx ${weather.max}°, mín ${weather.min}°`);
+      bits.push(en
+        ? `high ${weather.max} degrees, low ${weather.min} degrees`
+        : `máxima de ${weather.max} grados, mínima de ${weather.min} grados`);
     }
-    if (weather.humidity != null) bits.push(en ? `humidity ${weather.humidity}%` : `humedad ${weather.humidity}%`);
-    if (weather.wind != null) bits.push(en ? `wind ${weather.wind} km/h` : `viento ${weather.wind} km/h`);
-    if (weather.rainProb != null) bits.push(en ? `rain probability ${weather.rainProb}%` : `probabilidad de lluvia ${weather.rainProb}%`);
+    if (weather.humidity != null) bits.push(en ? `humidity ${weather.humidity}%` : `humedad del ${weather.humidity} por ciento`);
+    if (weather.wind != null) bits.push(en ? `wind ${weather.wind} km/h` : `viento de ${weather.wind} kilómetros por hora`);
+    if (weather.rainProb != null) bits.push(en ? `rain probability ${weather.rainProb}%` : `probabilidad de lluvia del ${weather.rainProb} por ciento`);
     const place = weather.city ? ` (${weather.city})` : '';
     lines.push(en
-      ? `Current weather${place}: ${weather.temp}°, ${bits.join(', ')}`
-      : `Clima ahora${place}: ${weather.temp}°, ${bits.join(', ')}`);
+      ? `Current weather${place}: ${weather.temp} degrees, ${bits.join(', ')}`
+      : `Clima ahora${place}: ${weather.temp} grados, ${bits.join(', ')}`);
   }
 
   return lines.join('\n');
