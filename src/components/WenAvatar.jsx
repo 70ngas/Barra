@@ -27,7 +27,7 @@ const isState = v => WEN_STATES.includes(v);
  * error) y `lang`; los estados con animación lo dicen las clases `.wen-*`,
  * así el CSS controla el dibujo y no hay que tocar la lógica de voz.
  */
-export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', label }) {
+export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', label, mini = false }) {
   const safeState = isState(estado) ? estado : 'reposo';
   const text = label || (VOICE_LABELS[lang] || VOICE_LABELS.es)[safeState];
   const talking = safeState === 'hablando';
@@ -47,7 +47,7 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
     const tick = now => {
       const dt = Math.min(120, now - last);
       last = now;
-      const objetivo = Math.min(1, getMicLevel());
+      const objetivo = Math.min(1, getMicLevel() * 2.2); // ganancia: voz normal ~0,2-0,4
       const k = 1 - Math.exp(-dt / (objetivo > nivel ? 55 : 320));
       nivel += (objetivo - nivel) * k;
       auraRef.current?.style.setProperty('--nivel', (0.12 + nivel * 0.88).toFixed(3));
@@ -62,10 +62,10 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
 
   return (
     <svg
-      className={'wen-avatar estado-' + safeState + (talking ? ' talking' : '')}
+      className={'wen-avatar estado-' + safeState + (talking ? ' talking' : '') + (mini ? ' mini' : '')}
       width={size}
       height={size}
-      viewBox="0 0 120 120"
+      viewBox={mini ? '22 8 76 76' : '0 0 120 120'}
       role="img"
       aria-label={text}
       data-state={safeState}

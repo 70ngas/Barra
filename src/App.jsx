@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from '@tauri-apps/api/window';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GripVertical, Mic, Square, Type, Plus, Settings, X, Trash2, Bell, ArrowDownToLine, RefreshCw } from 'lucide-react';
+import { GripVertical, Square, Type, Plus, Settings, X, Trash2, Bell, ArrowDownToLine, RefreshCw } from 'lucide-react';
 
 import { MODULES, DEFAULT_WIDGETS } from './modules.js';
 import { buildAgendaItems } from './utils/agenda.js';
@@ -508,21 +508,33 @@ export default function App() {
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
   // ── Window init & resize on panel/modal/edge change ──
+  // El rectángulo del monitor se cachea: pedirlo en cada reajuste
+  // retrasaba el encogido al cerrar un panel y se veía en dos tiempos.
+  const monitorCacheRef = useRef(null);
   const getWindowDims = async () => {
     try {
-      const m = await invoke('get_monitor_rect', { index: monitorIndex >= 0 ? monitorIndex : null });
-      const scale = (await getCurrentWindow().scaleFactor().catch(() => 1)) || 1;
-      const screenW = Math.round(m.width / scale);
-      const screenH = Math.round(m.height / scale);
-      const monitorX = Math.round(m.x / scale);
-      const monitorY = Math.round(m.y / scale);
+      let mon = monitorCacheRef.current;
+      if (!mon || mon.monitorIndex !== monitorIndex) {
+        const m = await invoke('get_monitor_rect', { index: monitorIndex >= 0 ? monitorIndex : null });
+        const scale = (await getCurrentWindow().scaleFactor().catch(() => 1)) || 1;
+        mon = {
+          monitorIndex,
+          screenW: Math.round(m.width / scale),
+          screenH: Math.round(m.height / scale),
+          monitorX: Math.round(m.x / scale),
+          monitorY: Math.round(m.y / scale),
+        };
+        monitorCacheRef.current = mon;
+      }
+      const { screenW, screenH, monitorX, monitorY } = mon;
       // Ancho justo para el contenido visible: así la ventana no tapa los iconos del escritorio.
       let content = 0;
       document.querySelectorAll('.dock, .panel, .modal').forEach(el => {
         const w = el.classList.contains('dock') ? el.scrollWidth : el.getBoundingClientRect().width;
         if (w) content = Math.max(content, w);
       });
-      const width = Math.min(Math.round(screenW - 20), Math.max(560, Math.ceil(content) + 40));
+      // El selector de módulos necesita su ancho completo (580 + márgenes).
+      const width = Math.min(Math.round(screenW - 20), Math.max(picker ? 640 : 560, Math.ceil(content) + 40));
       const x = monitorX + Math.round((screenW - width) / 2);
       return { width, x, y: monitorY, screenH: monitorY + screenH, bottom: monitorY + screenH };
     } catch {
@@ -546,11 +558,31 @@ export default function App() {
       // La burbuja de Wen vive fuera del dock: la ventana debe crecer mientras exista,
       // si no, el sistema la recorta y solo se ve una franja del avatar.
       const burbuja = speaking || bubbleVisible || wenState !== 'reposo';
-      const height = panel ? 576 : (picker || settings) ? 620 : hoverTip ? 150 : burbuja ? 190 : 96;
+      const height = panel ? 576 : picker ? 720 : settings ? 620 : hoverTip ? 150 : burbuja ? 190 : 96;
       const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
       const last = lastLayoutRef.current;
       if (last && last.width === width && last.height === height && last.x === x && last.y === y) return;
       lastLayoutRef.current = { width, height, x, y };
+      // Al cerrar un panel/modal la ventana se encoge animada a la vez
+      // que el panel sale: en instantáneo se veía en dos cuotas.
+      if (last && last.height >= 500 && height <= 190) {
+        const desde = last.height;
+        const inicio = performance.now();
+        const paso = async () => {
+          if (gen !== layoutGenRef.current) return;
+          const t = Math.min(1, (performance.now() - inicio) / 180);
+          const e = 1 - Math.pow(1 - t, 3);
+          const h = Math.round(desde + (height - desde) * e);
+          const yy = edge === 'bottom' ? Math.round(bottom - h) : monitorY;
+          try {
+            await w.setSize(new LogicalSize(width, h));
+            await w.setPosition(new LogicalPosition(x, yy));
+          } catch {}
+          if (t < 1) requestAnimationFrame(paso);
+        };
+        requestAnimationFrame(paso);
+        return;
+      }
       await w.setSize(new LogicalSize(width, height));
       await w.setPosition(new LogicalPosition(x, y));
     } catch (e) {
@@ -1352,7 +1384,11 @@ export default function App() {
               )}
             </div>
           )}
-          <div className="dock" onMouseDown={startDrag} role="toolbar" aria-label={tr('Módulos de la barra', 'Bar modules')}>
+          <div className={'dock' + (widgets.length >= 10 ? ' muchos' : '')} onMouseDown={startDrag} role="toolbar" aria-label={tr('Módulos de la barra', 'Bar modules')}
+            onWheel={e => {
+              const el = e.currentTarget;
+              if (el.scrollWidth > el.clientWidth && e.deltaY) el.scrollLeft += e.deltaY;
+            }}>
           <span className="grip" data-tauri-drag-region onMouseDown={startDrag} title={tr('Arrastrar barra', 'Drag bar')}>
             <GripVertical size={16} />
           </span>
@@ -1369,7 +1405,9 @@ export default function App() {
             data-tauri-drag-region="false"
             onMouseDown={e => e.stopPropagation()}
             title={voiceLabel} aria-label={voiceLabel} aria-pressed={listening}>
-            {listening ? <Square size={14} fill="currentColor" /> : <Mic size={17} />}
+            {listening
+              ? <Square size={14} fill="currentColor" />
+              : <WenAvatar size={26} mini estado={wenState} lang={lang} />}
           </button>
           <div className="sep" data-tauri-drag-region />
           <div className="widgets">

@@ -47,14 +47,6 @@ const HISTORY_CHAR_BUDGET: usize = 6000; // ≈1.500 tokens de historial como m�
 /// mensaje más reciente manda.
 const CONTEXT_MARKER: &str = "\n\n[contexto: ";
 
-fn with_context(text: &str, context: &str) -> String {
-    if context.trim().is_empty() {
-        text.to_string()
-    } else {
-        format!("{}{}{}]", text, CONTEXT_MARKER, context.trim())
-    }
-}
-
 /// Quita el contexto pegado al final de un mensaje guardado: es de turnos
 /// pasados (ya caducó) y a un modelo pequeño le estorba más que ayuda.
 fn strip_context_suffix(content: &str) -> String {
@@ -719,7 +711,7 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
     if lang == "en" {
         format!(
             "You are Wen, Barra's floating dock assistant for Windows 10/11.{} \
-Be brief (max 3 sentences), useful and warm. Always answer in English. \
+Be warm and natural, like a friendly colleague, never dry or curt: greet back, acknowledge what was asked and answer in complete sentences, with a small friendly touch when it fits. Keep it short for voice (1-3 sentences), but never reply with a single word or a bare piece of data. For example, not '2 degrees' but 'It's chilly out there: 2 degrees and clear in Madrid'. Always answer in English. \
 Write times naturally: 'at 10', never 'at 10:00'. \
 Never invent data; only report what tools confirm. \
 {} {}",
@@ -730,7 +722,7 @@ Never invent data; only report what tools confirm. \
     } else {
         format!(
             "Eres Wen, la asistente del dock Barra para Windows 10/11.{} \
-Sé breve (máximo 3 frases), útil y cercana. Responde siempre en español. \
+Sé cálida y natural, como una compañera amable, nunca seca ni cortante: devuelve el saludo, reconoce lo que te piden y responde con frases completas, con un pequeño toque cercano cuando encaje. Sé breve porque se te escucha (1-3 frases), pero nunca contestes con una sola palabra ni con el dato a secas. Por ejemplo, no digas '2 grados', di 'hace fresquito: 2 grados y despejado en Madrid'. Responde siempre en español. \
 Escribe las horas naturalmente: 'a las 10', nunca 'a las 10:00'. \
 No inventes datos; solo reporta lo que confirmen las herramientas. \
 {} {}",
@@ -1619,14 +1611,20 @@ fn local_reply(text: &str, lang: &str) -> Option<String> {
     let clean = clean_phrase(&lower);
 
     if lower.len() < 30 {
+        // «Hola Wen» también es solo un saludo: sin esto pasaba al
+        // modelo y contestaba con el clima del contexto.
+        let sin_nombre = clean
+            .strip_suffix(" wen")
+            .or_else(|| clean.strip_prefix("wen "))
+            .unwrap_or(&clean);
         let is_greeting = [
             "hola", "ola", "buenas", "buenos dias", "buenos días",
             "buen dia", "buen día", "hey", "hi", "hello",
             "qué tal", "que tal", "cómo estás", "como estas",
             "how are you", "whats up", "what's up",
-        ].iter().any(|g| clean == *g);
+        ].iter().any(|g| sin_nombre == *g);
         if is_greeting {
-            return Some(if en { "Hi. What can I do for you?" } else { "Hola. ¿Qué necesitas?" }.into());
+            return Some(if en { "Hi there! What can I do for you?" } else { "¡Hola! ¿En qué te ayudo?" }.into());
         }
     }
 
@@ -2001,16 +1999,12 @@ mod tests {
     }
 
     #[test]
-    fn local_context_goes_in_the_last_message() {
-        let text = with_context("borra las tareas", "Hora local: 10:00");
-        assert!(text.starts_with("borra las tareas"));
-        assert!(text.contains("Hora local: 10:00"));
-        assert_eq!(with_context("hola", ""), "hola");
-    }
-
-    #[test]
     fn stored_context_is_stripped_from_history() {
-        let stored = with_context("¿cuál fue el último push?", "GitHub (70ngas): push hoy");
+        // Formato antiguo: contexto pegado al mensaje guardado.
+        let stored = format!(
+            "¿cuál fue el último push?{}GitHub (70ngas): push hoy]",
+            CONTEXT_MARKER
+        );
         assert_eq!(strip_context_suffix(&stored), "¿cuál fue el último push?");
         assert_eq!(strip_context_suffix("sin contexto"), "sin contexto");
     }
