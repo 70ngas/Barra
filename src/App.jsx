@@ -1230,7 +1230,6 @@ export default function App() {
     setListening(true);
     setWenFrase(''); // ciclo nuevo: se olvida la frase del error anterior
     setWenMin('escuchando');
-    showToast(tr('Escuchando… (clic para terminar)', 'Listening… (click to stop)'));
 
     try {
       const capture = await startPcmCapture();
