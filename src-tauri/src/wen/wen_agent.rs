@@ -708,7 +708,7 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
         String::new()
     };
 
-    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. El clima del contexto ya es completo (máxima, mínima, humedad, viento y lluvia): si piden más datos de esa ciudad, dalos desde el contexto, y usa weather_now para otra ciudad. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto.";
+    let tool_guidance = "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. El clima del contexto ya es completo (máxima, mínima, humedad, viento y lluvia): si piden más datos de esa ciudad, dalos desde el contexto, y usa weather_now para otra ciudad. Nunca atribuyas el clima del contexto a una ciudad distinta de la indicada en esa línea. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto.";
 
     // El contexto local es volátil (hora, tareas, eventos): va al final del
     // último mensaje para no romper la caché del prompt en cada turno.
@@ -1644,6 +1644,18 @@ fn asks_for_action(text: &str) -> bool {
     VERBS.iter().any(|v| lower.contains(v))
 }
 
+/// Pregunta de datos de clima. Sin obligar a consultar, un modelo pequeño
+/// a veces contesta de memoria o con el clima de otra ciudad del contexto
+/// (dijo 21 grados en Madrid una noche de diciembre a 10).
+fn asks_weather_data(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    [
+        "tiempo", "clima", "lluvia", "temperatura", "grados", "humedad", "viento",
+        "máxima", "maxima", "mínima", "minima", "weather", "rain", "humidity", "wind",
+        "forecast",
+    ].iter().any(|k| lower.contains(k))
+}
+
 fn is_known_tool(name: &str) -> bool {
     build_tool_schemas()
         .iter()
@@ -2046,12 +2058,19 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
 
         // Un modelo pequeño a veces contesta "hecho" sin llamar a ninguna
         // herramienta. Se le exige una vez que la use de verdad.
-        if topic_matched && tool_names.is_empty() && !forced_action && asks_for_action(text) {
+        if topic_matched && tool_names.is_empty() && !forced_action
+            && (asks_for_action(text) || asks_weather_data(text)) {
             forced_action = true;
             messages.push(serde_json::json!({ "role": "assistant", "content": content }));
             messages.push(serde_json::json!({
                 "role": "user",
-                "content": if en {
+                "content": if asks_weather_data(text) {
+                    if en {
+                        "You have not checked the weather. Call weather_now with the city asked about and answer only from its result; never use temperatures from memory or from another city."
+                    } else {
+                        "No has consultado el clima. Llama a weather_now con la ciudad preguntada y responde solo con su resultado; nunca uses temperaturas de memoria ni de otra ciudad."
+                    }
+                } else if en {
                     "You have not used any tool. Perform the action with the right tool; never claim it is done without calling it."
                 } else {
                     "No has usado ninguna herramienta. Ejecuta la acción con la herramienta adecuada; no afirmes que está hecha sin llamarla."
@@ -2190,6 +2209,13 @@ mod tests {
             }
         });
         assert_eq!(rain_probability(&data), 40);
+    }
+
+    #[test]
+    fn weather_questions_require_the_tool() {
+        assert!(asks_weather_data("¿qué tiempo hace en Madrid?"));
+        assert!(asks_weather_data("¿y la humedad?"));
+        assert!(!asks_weather_data("hola Wen"));
     }
 
     #[test]
