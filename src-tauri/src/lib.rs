@@ -107,6 +107,11 @@ async fn wen_input(app: tauri::AppHandle, text: String, lang: String, city: Stri
 }
 
 #[tauri::command]
+async fn wen_warmup() {
+    wen::wen_agent::warmup().await;
+}
+
+#[tauri::command]
 fn wen_state() -> serde_json::Value {
     serde_json::json!({
         "tasks": wen::load_json_array("tasks"),
@@ -602,6 +607,7 @@ pub fn run() {
             load_ai_config,
             save_ai_config,
             wen_input,
+            wen_warmup,
             get_ai_limits,
             list_ai_models,
             voice::transcribe_audio,
