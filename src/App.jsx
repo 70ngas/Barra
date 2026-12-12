@@ -1250,11 +1250,13 @@ export default function App() {
   // La burbuja queda pegada hasta que el ciclo de voz termina de verdad,
   // y no se cierra antes de ~800 ms desde que dejó de haber actividad.
   useEffect(() => {
-    if (wenState !== 'reposo') { setBubbleVisible(true); return; }
+    // Mientras suena su voz la burbuja no se cierra, aunque el estado
+    // vuelva a reposo antes de tiempo.
+    if (wenState !== 'reposo' || speaking) { setBubbleVisible(true); return; }
     if (!bubbleVisible) return;
     const timer = setTimeout(() => setBubbleVisible(false), 800);
     return () => clearTimeout(timer);
-  }, [wenState, bubbleVisible]);
+  }, [wenState, bubbleVisible, speaking]);
 
   // Cierres de seguridad: el error se despide solo y «pensando» no se queda colgado.
   useEffect(() => {
@@ -1369,7 +1371,7 @@ export default function App() {
         )}
 
         <div className="dock-anchor">
-          {(bubbleVisible || wenState !== 'reposo') && (
+          {(bubbleVisible || wenState !== 'reposo' || speaking) && (
             <div className={'speaking-bubble' + (wenState === 'error' ? ' has-error' : '')}
               role="status" aria-live="polite">
               <WenAvatar size={72} estado={wenState} lang={lang} />
