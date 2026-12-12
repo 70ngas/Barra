@@ -673,21 +673,23 @@ h3 {
 }
 
 .settings-section {
-  margin: 16px 0 6px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  margin: 14px 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .settings-section:first-of-type {
-  margin-top: 4px;
-  padding-top: 0;
-  border-top: none;
+  margin-top: 6px;
 }
 
 .sec-title {
-  margin: 0 0 8px;
-  font-size: 13px;
+  margin: 0 0 10px;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--accent);
 }
 
