@@ -231,11 +231,17 @@ body {
   25% { transform: rotate(-2.5deg); }
   60% { transform: rotate(2deg); }
 }
-/* Al hablar, el retrato respira con la cadencia de la voz; la boca abierta
-   ya la pone la foto de ese estado. */
-.wen-avatar.talking .wen-foto.activa {
-  transform-origin: 50% 68%;
-  animation: wen-habla-retrato 0.42s ease-in-out infinite alternate;
+/* Al hablar, el retrato se acerca con el nivel real de su voz: en las
+   pausas vuelve a su sitio. Sin nivel (navegador/SAPI) queda el respiro
+   fijo de respaldo. */
+.wen-avatar.estado-hablando .wen-retrato {
+  transform-origin: 50% 62%;
+  transform: scale(calc(1 + var(--nivel, 0.12) * 0.045)) translateY(calc(var(--nivel, 0.12) * -1.5px));
+  transition: transform 0.12s ease;
+}
+.wen-avatar.estado-hablando .wen-onda {
+  animation: none;
+  opacity: calc(0.15 + var(--nivel, 0.12) * 0.85);
 }
 @keyframes wen-habla-retrato {
   from { transform: scale(1); }
