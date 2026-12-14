@@ -260,6 +260,12 @@ body {
 }
 /* Al escuchar el aura sigue tu voz: crece y brilla con el nivel del micro
    (0-1, suavizado en WenAvatar). Habla más fuerte, el aura respira más. */
+.wen-avatar.estado-hablando .wen-aura {
+  animation: none;
+  transform-origin: 60px 58px;
+  transform: scale(calc(1 + var(--nivel, 0.12) * 0.35));
+  opacity: calc(0.25 + var(--nivel, 0.12) * 0.6);
+}
 .wen-avatar.estado-escuchando .wen-aura {
   animation: none;
   transform: scale(calc(1 + var(--nivel, 0.12) * 0.45));
