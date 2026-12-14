@@ -4,7 +4,7 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white), ![Tauri](https://img.shields.io/badge/Tauri-2.12-24C8DB?logo=tauri&logoColor=white), ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white), ![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white), [![Stars](https://img.shields.io/github/stars/70ngas/Barra?style=social)](https://github.com/70ngas/Barra/stargazers) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-Descarga el instalador (`Barra_0.6.12_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
+Descarga el instalador (`Barra_0.6.13_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
 
 ![Vista de Barra con sus módulos](docs/assets/hero.svg)
 
@@ -13,7 +13,7 @@ Descarga el instalador (`Barra_0.6.12_x64-setup.exe`) desde [Releases](https://g
 Barra is a floating dock for Windows 10/11 that lives alongside your taskbar and puts what you check every day at the edge of your screen: Wen, its AI assistant with an animated 3D portrait, voice dictation, music controls, system stats, calendar, tasks, notes, full weather and more. Interface in Spanish and English, and Wen works in both. No account, no telemetry — everything runs locally.
 It updates itself: when a new release is out, an arrow appears in the bar and a button in Settings → Updates.
 
-Download the installer (`Barra_0.6.12_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
+Download the installer (`Barra_0.6.13_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
 
 ## ¿Qué es?
 
@@ -25,17 +25,12 @@ Su asistente, **Wen**, tiene un retrato 3D animado en el dock y en su panel —p
 ![Wen en sus cinco estados](docs/assets/wen-estados.svg)
 Wen en sus cinco estados: reposo, escuchando, pensando, hablando y error.
 
-## Novedades en la 0.6.12
+## Novedades en la 0.6.13
 
-- **Wen estrena retrato 3D:** un retrato por estado —reposo, escuchando, pensando, hablando y error— con movimiento natural: parpadeo irregular, mirada que se mueve al pensar, boca que articula al hablar, respiración en reposo y el aura reaccionando al nivel real del micrófono. Respeta «reducir movimiento» de Windows.
-- **Clima completo y consultado:** Wen da temperatura, estado, máxima, mínima, humedad, viento y probabilidad de lluvia de cualquier ciudad, y en preguntas de clima consulta siempre los datos en vivo en vez de contestar de memoria.
-- **Wen sabe presentarse:** tiene identidad propia en su prompt —«Soy Wen, la asistente de Barra»—, en español e inglés, y no te llama por un nombre inventado si no lo sabe.
-- **Paridad español/inglés:** prompt, herramientas y contexto de módulos van en el idioma de la interfaz.
-- **Wen es el indicador de estado:** su burbuja acompaña todo el ciclo de voz —escucha inclinada hacia ti con el aura reaccionando al nivel real del micrófono, piensa con la mirada al lado y los puntos suspensivos, y habla hasta terminar la frase—. Adiós a los textos flotantes «Escuchando…» y «Hablando…»; si algo falla, lo dice ella en su burbuja. Puedes interrumpirla con el micrófono o con Esc.
-- **Su cara en el botón de voz:** la miniatura de Wen sustituye al icono del micrófono.
-- **Respuestas más naturales:** cuenta los datos de los módulos con sus palabras («hace 2 horas», «mañana a las 10», «2 grados»), saluda cuando la saludas —también por su nombre— y suena menos seca.
-- **La barra ya no se sale de pantalla:** con muchos módulos pasa sola a iconos, se puede desplazar con la rueda y el selector de módulos se abre a tamaño completo.
-- **Ajustes ordenados en secciones** y paneles que se enrollan al cerrar, sin el cierre en dos tiempos.
+- **Wen responde mucho antes:** ya no carga las ~20 herramientas en cada mensaje —solo las que tu petición necesita—, el modelo se calienta al pulsar el micrófono y se mantiene despierto media hora. Un saludo pasó de unos 20 segundos a la mitad.
+- **Habla frase a frase:** en vez de sintetizar la respuesta entera antes de sonar, Wen dice la primera frase mientras prepara la siguiente, así empieza a hablar antes en respuestas largas.
+- **Boca y aura con su voz real:** al hablar, la boca se abre cuando suena su voz y se cierra en las pausas, el retrato se acerca con el volumen y las ondas brillan con ella. Las preguntas suben un poco el tono y las exclamaciones aceleran apenas.
+- **Sin mezclar idiomas:** la instrucción de idioma cubre todas las frases de la respuesta, en español e inglés.
 
 Historial completo de cambios en [CHANGELOG.md](CHANGELOG.md) y en [Releases](https://github.com/70ngas/Barra/releases).
 
@@ -81,7 +76,7 @@ Historial completo de cambios en [CHANGELOG.md](CHANGELOG.md) y en [Releases](ht
 
 ## Instalación
 
-1. Descarga el instalador (`Barra_0.6.12_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
+1. Descarga el instalador (`Barra_0.6.13_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
 2. Ejecútalo: se instala para el usuario actual, sin necesidad de administrador.
 3. El asistente te permite **elegir los módulos** antes de terminar.
 4. Abre Barra desde el menú Inicio o el acceso directo del escritorio.
