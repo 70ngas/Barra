@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  pad, fmtTime, speakTime, speechText, norm, isScheduleRequest, taskLabel, notifId, findApp,
+  pad, fmtTime, speakTime, speechText, splitSentences, sentenceVoice, norm, isScheduleRequest, taskLabel, notifId, findApp,
   parseTaskTime, stripTaskTime, eventInfo, getUpcomingEvents,
   respond, clockParts, weatherCityFrom, dueNotices
 } from '../src/utils/helpers.js';
@@ -189,4 +189,20 @@ test('respond no añade notas en inglés: se lo pasa al agente', () => {
   const r = respond('add note: buy coffee', [], '', NOW, null, null, 'en');
   assert.equal(r.local, false);
   assert.equal(r.note, undefined);
+});
+
+test('splitSentences parte en frases y junta las muy cortas', () => {
+  assert.deepEqual(
+    splitSentences('Hola, soy Wen. Hoy hace sol en Madrid. ¿Salimos a pasear?'),
+    ['Hola, soy Wen. Hoy hace sol en Madrid.', '¿Salimos a pasear?']
+  );
+  assert.deepEqual(splitSentences('Una sola frase sin punto'), ['Una sola frase sin punto']);
+  assert.deepEqual(splitSentences(''), []);
+});
+
+test('sentenceVoice ajusta el registro segun la frase', () => {
+  assert.equal(sentenceVoice('¿Vienes?').pitch, '+4Hz');
+  assert.equal(sentenceVoice('¡Vamos!').rate, '-3%');
+  assert.deepEqual(sentenceVoice('Vale.'), {});
+  assert.equal(sentenceVoice('¿Vienes?', { pitch: '+1Hz' }).pitch, '+1Hz');
 });
