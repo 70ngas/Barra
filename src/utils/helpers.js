@@ -197,7 +197,7 @@ function base64ToBlob(b64, mime) {
   return new Blob([bytes], { type: mime });
 }
 
-async function playInApp(b64) {
+async function playInApp(b64, { waitEnd = false, final = true } = {}) {
   if (typeof Audio === 'undefined') return false;
   try {
     if (voiceAudio) voiceAudio.pause();
@@ -205,15 +205,49 @@ async function playInApp(b64) {
     voiceUrl = URL.createObjectURL(base64ToBlob(b64, 'audio/mpeg'));
     voiceAudio = new Audio(voiceUrl);
     const gen = ++speechGen;
-    voiceAudio.onended = () => emitSpeech(false, gen);
-    voiceAudio.onerror = () => emitSpeech(false, gen);
+    const ended = new Promise(resolve => {
+      voiceAudio.onended = () => { if (final) emitSpeech(false, gen); resolve(true); };
+      voiceAudio.onerror = () => { if (final) emitSpeech(false, gen); resolve(false); };
+    });
     await voiceAudio.play();
     emitSpeech(true, gen);
+    if (waitEnd) return await ended;
     return true;
   } catch {
     emitSpeech(false);
     return false;
   }
+}
+
+/**
+ * Parte la respuesta en frases para hablar frase a frase: la primera
+ * suena en cuanto esta sintetizada, sin esperar a la respuesta entera.
+ * Frases muy cortas se juntan con la siguiente para no sonar entrecortada.
+ */
+export function splitSentences(text) {
+  const raw = String(text || '').match(/[^.!?…]+[.!?…]+["»)]?\s*|[^.!?…]+$/g) || [];
+  const parts = raw.map(part => part.trim()).filter(Boolean);
+  const merged = [];
+  for (const part of parts) {
+    if (merged.length && merged[merged.length - 1].length < 25) {
+      merged[merged.length - 1] += ' ' + part;
+    } else {
+      merged.push(part);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Registro de voz por frase, idea tomada de los avatares con registros
+ * (calida, curiosa, juguetona): la pregunta sube un poco el tono y la
+ * exclamacion acelera apenas. Solo ajustes pequenos sobre la voz elegida.
+ */
+export function sentenceVoice(sentence, voice = {}) {
+  const text = String(sentence || '').trim();
+  if (text.endsWith('?')) return { ...voice, pitch: voice?.pitch || '+4Hz' };
+  if (text.endsWith('!')) return { ...voice, rate: voice?.rate || '-3%' };
+  return voice;
 }
 
 // Texto limpio para leer en voz alta: sin markdown, emojis ni enlaces largos.
@@ -324,6 +358,44 @@ export async function speakText(text, lang = 'es', voice = {}) {
   };
   // 1. Voces neuronales de edge-tts (salvo que se elija solo navegador).
   if (voice?.voice !== 'browser') {
+    const sentences = splitSentences(spoken);
+    if (sentences.length > 1) {
+      // Frase a frase: mientras suena una, se sintetiza la siguiente.
+      // La primera frase suena mucho antes que con la respuesta entera.
+      const synth = async sentence => {
+        const v = sentenceVoice(sentence, voice);
+        try {
+          const b64 = await invoke('speak', {
+            text: sentence, lang,
+            voice: v?.voice || undefined,
+            rate: v?.rate || undefined,
+            pitch: v?.pitch || undefined
+          });
+          return typeof b64 === 'string' && b64.length > 200 ? b64 : '';
+        } catch { return ''; }
+      };
+      let nextAudio = synth(sentences[0]);
+      let played = 0;
+      for (let i = 0; i < sentences.length; i++) {
+        const b64 = await nextAudio;
+        nextAudio = i + 1 < sentences.length ? synth(sentences[i + 1]) : null;
+        if (!b64) break;
+        const ok = await playInApp(b64, {
+          waitEnd: true,
+          final: i === sentences.length - 1
+        });
+        if (!ok) break;
+        played++;
+      }
+      if (played === sentences.length) return 'native';
+      if (played > 0) {
+        // Se corto a mitad: que el resto lo diga la ruta de respaldo.
+        emitSpeech(false);
+        const rest = sentences.slice(played).join(' ');
+        if (await speakWithBrowser(rest, lang, voice)) return 'browser';
+        return 'failed';
+      }
+    }
     let b64 = '';
     try {
       b64 = await invoke('speak', ttsArgs);
