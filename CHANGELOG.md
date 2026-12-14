@@ -2,6 +2,13 @@
 
 Todas las novedades de Barra, de la versión más reciente a la más antigua. Cada versión se publica también en [Releases](https://github.com/70ngas/Barra/releases), con su instalador.
 
+## Novedades en la 0.6.13
+
+- **Wen responde mucho antes:** ya no carga las ~20 herramientas en cada mensaje —solo las que tu petición necesita—, el modelo se calienta al pulsar el micrófono y se mantiene despierto media hora. Un saludo pasó de unos 20 segundos a la mitad.
+- **Habla frase a frase:** en vez de sintetizar la respuesta entera antes de sonar, Wen dice la primera frase mientras prepara la siguiente, así empieza a hablar antes en respuestas largas.
+- **Boca y aura con su voz real:** al hablar, la boca se abre cuando suena su voz y se cierra en las pausas, el retrato se acerca con el volumen y las ondas brillan con ella. Las preguntas suben un poco el tono y las exclamaciones aceleran apenas.
+- **Sin mezclar idiomas:** la instrucción de idioma cubre todas las frases de la respuesta, en español e inglés.
+
 ## Novedades en la 0.6.12
 
 - **Wen estrena retrato 3D:** un retrato por estado —reposo, escuchando, pensando, hablando y error— con movimiento natural: parpadeo irregular, mirada que se mueve al pensar, boca que articula al hablar, respiración en reposo y el aura reaccionando al nivel real del micrófono. Respeta «reducir movimiento» de Windows.
