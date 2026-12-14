@@ -190,6 +190,47 @@ export function stopMicLevel() {
   if (micData) micData.fill(128);
 }
 
+/* Nivel de la voz de Wen mientras habla (0-1), para que la boca y el
+ * aura sigan el audio real en vez de un temporizador. Solo la ruta
+ * nativa (edge-tts en la app) lo alimenta; en las demas vale 0 y el
+ * avatar usa su cadencia de respaldo. */
+let voiceCtx = null;
+let voiceAnalyser = null;
+let voiceData = null;
+
+export function getVoiceLevel() {
+  if (!voiceAnalyser || !voiceData || !voiceAudio || voiceAudio.paused) return 0;
+  try {
+    voiceAnalyser.getByteTimeDomainData(voiceData);
+    let sum = 0;
+    for (let i = 0; i < voiceData.length; i++) {
+      const v = (voiceData[i] - 128) / 128;
+      sum += v * v;
+    }
+    return Math.min(1, Math.sqrt(sum / voiceData.length) * 3.2);
+  } catch {
+    return 0;
+  }
+}
+
+function hookVoiceAnalyser(audio) {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!voiceCtx) {
+      voiceCtx = new Ctx();
+      voiceAnalyser = voiceCtx.createAnalyser();
+      voiceAnalyser.fftSize = 512;
+      voiceAnalyser.smoothingTimeConstant = 0.55;
+      voiceData = new Uint8Array(voiceAnalyser.fftSize);
+      voiceAnalyser.connect(voiceCtx.destination);
+    }
+    if (voiceCtx.state === 'suspended') voiceCtx.resume().catch(() => {});
+    const source = voiceCtx.createMediaElementSource(audio);
+    source.connect(voiceAnalyser);
+  } catch {}
+}
+
 function base64ToBlob(b64, mime) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -204,6 +245,7 @@ async function playInApp(b64, { waitEnd = false, final = true } = {}) {
     if (voiceUrl) { URL.revokeObjectURL(voiceUrl); voiceUrl = null; }
     voiceUrl = URL.createObjectURL(base64ToBlob(b64, 'audio/mpeg'));
     voiceAudio = new Audio(voiceUrl);
+    hookVoiceAnalyser(voiceAudio);
     const gen = ++speechGen;
     const ended = new Promise(resolve => {
       voiceAudio.onended = () => { if (final) emitSpeech(false, gen); resolve(true); };

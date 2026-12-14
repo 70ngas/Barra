@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getMicLevel } from '../utils/helpers.js';
+import { getMicLevel, getVoiceLevel } from '../utils/helpers.js';
 import { WEN_IMAGENES } from '../assets/wenImagenes.js';
 
 export const WEN_STATES = ['reposo', 'escuchando', 'pensando', 'hablando', 'error'];
@@ -83,20 +83,59 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
   }, [safeState, reduceMotion]);
 
   // Fotograma alterno: al pensar la mirada va y viene entre dos fotos para
-  // no quedarse fija mirando abajo, y al hablar la boca alterna entre
-  // abierta y casi cerrada con cadencia irregular, como al articular.
+  // no quedarse fija mirando abajo. Al hablar, la boca sigue el nivel
+  // real de la voz (abierta cuando suena, casi cerrada en las pausas) y
+  // el aura respira con el audio; si la ruta de voz no da nivel
+  // (navegador o SAPI), se usa la cadencia irregular de respaldo.
   useEffect(() => {
     if (reduceMotion || (safeState !== 'pensando' && safeState !== 'hablando')) {
       setAlterno(false);
       return;
     }
-    let timer = 0;
-    const tick = () => {
-      setAlterno(v => !v);
-      timer = setTimeout(tick, safeState === 'pensando' ? 1500 : 150 + Math.random() * 140);
+    if (safeState === 'pensando') {
+      let timer = 0;
+      const tick = () => {
+        setAlterno(v => !v);
+        timer = setTimeout(tick, 1500);
+      };
+      timer = setTimeout(tick, 1500);
+      return () => { clearTimeout(timer); setAlterno(false); };
+    }
+    let raf = 0;
+    let nivel = 0;
+    let bocaAbierta = false;
+    let ultimoNivelReal = 0;
+    let respaldoTimer = 0;
+    const tick = now => {
+      const objetivo = getVoiceLevel();
+      if (objetivo > 0.02) ultimoNivelReal = now;
+      nivel += (objetivo - nivel) * 0.45;
+      wrapRef.current?.style.setProperty('--nivel', (0.12 + nivel * 0.88).toFixed(3));
+      if (now - ultimoNivelReal < 600) {
+        // Hay audio real: la boca manda el nivel, con histeresis.
+        const abierta = bocaAbierta ? nivel > 0.06 : nivel > 0.14;
+        if (abierta !== bocaAbierta) {
+          bocaAbierta = abierta;
+          setAlterno(abierta);
+        }
+      }
+      raf = requestAnimationFrame(tick);
     };
-    timer = setTimeout(tick, safeState === 'pensando' ? 1500 : 220);
-    return () => { clearTimeout(timer); setAlterno(false); };
+    raf = requestAnimationFrame(tick);
+    const respaldo = () => {
+      if (performance.now() - ultimoNivelReal >= 600) {
+        bocaAbierta = !bocaAbierta;
+        setAlterno(bocaAbierta);
+      }
+      respaldoTimer = setTimeout(respaldo, 150 + Math.random() * 140);
+    };
+    respaldoTimer = setTimeout(respaldo, 220);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(respaldoTimer);
+      wrapRef.current?.style.setProperty('--nivel', '0.12');
+      setAlterno(false);
+    };
   }, [safeState, reduceMotion]);
 
   const fotoActiva = parpadeo
