@@ -308,77 +308,39 @@ fn synth_to_mp3(
 }
 
 
-// --- Voz local Phonon (Noa) -------------------------------------------------
-// Modelo español 40m en %APPDATA%\barra\phonon-40m-es (descargado por la
-// persona desde Hugging Face: config.json, model.q8.gguf, tokenizer.json y
-// default-voice.safetensors). La voz Noa se baja una vez del catalogo
-// publico de voces. Sin API y sin internet tras esa primera descarga.
-fn phonon_dir() -> std::path::PathBuf {
+// --- Voz local Kokoro (Dora) ------------------------------------------------
+// Modelo Kokoro-82M (Apache 2.0, descarga publica sin cuenta) en
+// %APPDATA%\barra\kokoro: model_quantized.onnx (92 MB) y ef_dora.bin.
+// Sin API y sin internet tras esa primera descarga.
+fn kokoro_dir() -> std::path::PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("barra").join("phonon-40m-es")
+    base.join("barra").join("kokoro")
 }
 
-fn phonon_voice_file() -> Result<std::path::PathBuf, String> {
-    let path = phonon_dir().join("voices").join("Noa.safetensors");
-    if path.is_file() {
-        return Ok(path);
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let url = "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/b6FvJAiokjdqIti4.safetensors";
-    let status = Command::new("curl")
-        .args(["-L", "-s", "-o"])
-        .arg(&path)
-        .arg(url)
-        .status()
-        .map_err(|e| format!("No se pudo descargar la voz Noa: {}", e))?;
-    if !status.success() || !path.is_file() {
-        return Err("No se pudo descargar la voz Noa".into());
-    }
-    Ok(path)
-}
-
-
-/// Estado del modelo local: la interfaz muestra descargar o listo.
 #[tauri::command]
-pub fn phonon_model_status() -> bool {
-    phonon_dir().join("model.q8.gguf").is_file()
+pub fn kokoro_model_status() -> bool {
+    kokoro_dir().join("model_quantized.onnx").is_file()
+        && kokoro_dir().join("ef_dora.bin").is_file()
 }
 
-/// Descarga el modelo espanol desde Hugging Face con el token de la
-/// persona (el modelo exige aceptar sus terminos; el token no se guarda).
+/// Descarga publica del modelo y la voz Dora, como los modelos Whisper.
 #[tauri::command]
-pub async fn download_phonon_model(token: String) -> Result<(), String> {
-    let token = token.trim().to_string();
-    if token.is_empty() {
-        return Err("Pega tu token de Hugging Face".into());
-    }
-    let dir = phonon_dir();
+pub async fn download_kokoro_model() -> Result<(), String> {
+    let dir = kokoro_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let client = reqwest::Client::new();
-    for name in ["config.json", "model.q8.gguf", "tokenizer.json", "default-voice.safetensors"] {
-        let url = format!(
-            "https://huggingface.co/gradium/phonon-40m-es/resolve/main/{}",
-            name
-        );
-        let response = client
-            .get(&url)
-            .bearer_auth(&token)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
+    for (name, url) in [
+        ("model_quantized.onnx", "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx"),
+        ("ef_dora.bin", "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/ef_dora.bin"),
+    ] {
+        let response = client.get(url).send().await.map_err(|e| e.to_string())?;
         if !response.status().is_success() {
-            return Err(format!(
-                "Hugging Face rechazo la descarga de {} ({}): acepta los terminos del modelo y revisa el token",
-                name,
-                response.status()
-            ));
+            return Err(format!("No se pudo descargar {} ({})", name, response.status()));
         }
         let bytes = response.bytes().await.map_err(|e| e.to_string())?;
-        if bytes.len() < 100 {
+        if bytes.len() < 1000 {
             return Err(format!("Descarga vacia de {}", name));
         }
         std::fs::write(dir.join(name), &bytes).map_err(|e| e.to_string())?;
@@ -386,65 +348,121 @@ pub async fn download_phonon_model(token: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Precarga el modelo en segundo plano al arrancar si Noa es la voz
-/// elegida, para que la primera frase no pague la carga.
-pub fn phonon_warmup() {
+/// Precarga el modelo en segundo plano si Dora es la voz elegida.
+pub fn kokoro_warmup() {
     let cfg = crate::load_ai_config();
-    if !cfg.tts_voice.eq_ignore_ascii_case("phonon-noa") {
+    if !cfg.tts_voice.eq_ignore_ascii_case("kokoro-dora") {
         return;
     }
     std::thread::spawn(|| {
-        if let Err(e) = synth_local_noa("Hola.") {
-            eprintln!("[phonon] precarga: {}", e);
+        if let Err(e) = synth_local_dora("Hola.") {
+            eprintln!("[kokoro] precarga: {}", e);
         }
     });
 }
 
-fn synth_local_noa(text: &str) -> Result<Vec<u8>, String> {
-    use ptts::checkpoint::{Checkpoint, ResolveOptions};
-    use ptts::preprocess::Lang;
-    use ptts::synth::{DeviceKind, Quant, SpeechOptions, SynthApi};
+/// Espanol escrito -> fonemas IPA que Kokoro entiende. El espanol es
+/// casi fonetico; estas reglas cubren lo habitual (c/z, g/j, ll, n~...).
+fn spanish_phonemes(text: &str) -> String {
+    let lower: Vec<char> = text.to_lowercase().chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < lower.len() {
+        let c = lower[i];
+        let next = lower.get(i + 1).copied().unwrap_or(' ');
+        let prev = if i == 0 { ' ' } else { lower[i - 1] };
+        match c {
+            'c' if next == 'h' => { out.push('ʧ'); i += 2; }
+            'l' if next == 'l' => { out.push('ʝ'); i += 2; }
+            'r' if next == 'r' => { out.push('r'); i += 2; }
+            'q' => { out.push('k'); i += if next == 'u' { 2 } else { 1 }; }
+            'g' if next == 'u' && matches!(lower.get(i + 2), Some('e' | 'i' | 'é' | 'í')) => {
+                out.push('ɡ'); i += 2;
+            }
+            'c' => { out.push(if matches!(next, 'e' | 'i' | 'é' | 'í') { 'θ' } else { 'k' }); i += 1; }
+            'z' => { out.push('θ'); i += 1; }
+            'g' => { out.push(if matches!(next, 'e' | 'i' | 'é' | 'í') { 'x' } else { 'ɡ' }); i += 1; }
+            'j' => { out.push('x'); i += 1; }
+            'ñ' => { out.push('ɲ'); i += 1; }
+            'y' => {
+                out.push(if matches!(next, 'a' | 'e' | 'i' | 'o' | 'u' | 'á' | 'é' | 'í' | 'ó' | 'ú') { 'ʝ' } else { 'i' });
+                i += 1;
+            }
+            'h' => { i += 1; }
+            'v' => { out.push('b'); i += 1; }
+            'r' => { out.push(if prev == ' ' || prev == 'n' || prev == 'l' || prev == 's' { 'r' } else { 'ɾ' }); i += 1; }
+            'x' => { out.push_str("ks"); i += 1; }
+            'á' => { out.push('a'); i += 1; }
+            'é' => { out.push('e'); i += 1; }
+            'í' => { out.push('i'); i += 1; }
+            'ó' => { out.push('o'); i += 1; }
+            'ú' | 'ü' => { out.push('u'); i += 1; }
+            '¿' | '¡' => { i += 1; }
+            _ => { out.push(c); i += 1; }
+        }
+    }
+    out
+}
+
+fn kokoro_token_id(c: char) -> Option<i64> {
+    Some(match c {
+        '$' => 0, ';' => 1, ':' => 2, ',' => 3, '.' => 4, '!' => 5, '?' => 6,
+        '—' => 9, '…' => 10, '"' => 11, '(' => 12, ')' => 13, ' ' => 16,
+        'a' => 43, 'b' => 44, 'c' => 45, 'd' => 46, 'e' => 47, 'f' => 48,
+        'h' => 50, 'i' => 51, 'j' => 52, 'k' => 53, 'l' => 54, 'm' => 55,
+        'n' => 56, 'o' => 57, 'p' => 58, 'q' => 59, 'r' => 60, 's' => 61,
+        't' => 62, 'u' => 63, 'v' => 64, 'w' => 65, 'x' => 66, 'y' => 67,
+        'z' => 68, 'β' => 75, 'ð' => 81, 'ɡ' => 92, 'ŋ' => 112, 'ɲ' => 114,
+        'θ' => 119, 'ɾ' => 125, 'ʧ' => 133, 'ʝ' => 103, 'ɣ' => 139,
+        _ => return None,
+    })
+}
+
+fn synth_local_dora(text: &str) -> Result<Vec<u8>, String> {
     use std::sync::{Mutex, OnceLock};
-    static SYNTH: OnceLock<Mutex<Option<ptts::synth::Synth>>> = OnceLock::new();
-    let cell = SYNTH.get_or_init(|| Mutex::new(None));
+    static SESSION: OnceLock<Mutex<Option<ort::session::Session>>> = OnceLock::new();
+    let cell = SESSION.get_or_init(|| Mutex::new(None));
     let mut guard = cell.lock().map_err(|_| "voz local bloqueada".to_string())?;
     let t0 = std::time::Instant::now();
     if guard.is_none() {
-        let dir = phonon_dir();
-        if !dir.join("model.q8.gguf").is_file() {
-            return Err(format!(
-                "Falta el modelo Phonon en {}: descarga config.json, model.q8.gguf, tokenizer.json y default-voice.safetensors desde huggingface.co/gradium/phonon-40m-es",
-                dir.display()
-            ));
+        let dir = kokoro_dir();
+        if !dir.join("model_quantized.onnx").is_file() {
+            return Err("Falta el modelo de Dora: descargalo desde Ajustes".into());
         }
-        // Dos hilos bastan para hablar en tiempo real y no saturan la CPU
-        // de quien tenga un PC modesto.
-        xn::set_num_threads(2);
-        // q8 en CPU con 2 hilos: la GPU Vulkan exige el SDK al compilar,
-        // inviable para quien instala Barra; q8 ademas es mas ligero.
-        let quant = Quant::Q80;
-        let checkpoint = Checkpoint::locate(
-            dir.to_string_lossy().as_ref(),
-            ResolveOptions { quant, weights: None },
-        )
-        .map_err(|e| e.to_string())?;
-        let mut synth = checkpoint
-            .builder(Lang::Es)
-            .device(DeviceKind::Cpu)
-            .add_voice("Noa", phonon_voice_file()?)
-            .build()
+        let session = ort::session::Session::builder()
+            .map_err(|e| e.to_string())?
+            .with_intra_threads(2)
+            .map_err(|e| e.to_string())?
+            .commit_from_file(dir.join("model_quantized.onnx"))
             .map_err(|e| e.to_string())?;
-        checkpoint.register_voices(&mut synth);
-        *guard = Some(synth);
-        eprintln!("[phonon] modelo cargado en {:?}", t0.elapsed());
+        *guard = Some(session);
+        eprintln!("[kokoro] modelo cargado en {:?}", t0.elapsed());
     }
-    let synth = guard.as_ref().unwrap();
-    let pcm = synth
-        .say_with(&speakable(text), &SpeechOptions::default().voice("Noa"))
+    let phonemes = spanish_phonemes(&speakable(text));
+    let mut ids: Vec<i64> = vec![0];
+    ids.extend(phonemes.chars().filter_map(kokoro_token_id));
+    ids.push(0);
+    // Estilo de voz: fila segun longitud, 256 valores por fila.
+    let raw = std::fs::read(kokoro_dir().join("ef_dora.bin")).map_err(|e| e.to_string())?;
+    let row = (ids.len().saturating_sub(3)).min(509);
+    let style: Vec<f32> = raw[row * 256 * 4..(row + 1) * 256 * 4]
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect();
+    let session = guard.as_mut().unwrap();
+    let outputs = session
+        .run(ort::inputs![
+            "input_ids" => ort::value::Tensor::from_array(([1, ids.len()], ids)).map_err(|e| e.to_string())?,
+            "style" => ort::value::Tensor::from_array(([1, 256], style)).map_err(|e| e.to_string())?,
+            "speed" => ort::value::Tensor::from_array(([1], vec![1.0f32])).map_err(|e| e.to_string())?,
+        ])
         .map_err(|e| e.to_string())?;
-    eprintln!("[phonon] sintesis en {:?} ({} muestras)", t0.elapsed(), pcm.len());
-    // WAV PCM16 mono a la frecuencia del modelo, listo para playInApp.
-    let rate = synth.sample_rate();
+    let (_, pcm) = outputs[0]
+        .try_extract_tensor::<f32>()
+        .map_err(|e| e.to_string())?;
+    let pcm: Vec<f32> = pcm.to_vec();
+    eprintln!("[kokoro] sintesis en {:?} ({} muestras)", t0.elapsed(), pcm.len());
+    let rate: u32 = 24000;
     let mut wav = Vec::with_capacity(44 + pcm.len() * 2);
     let data_len = (pcm.len() * 2) as u32;
     wav.extend_from_slice(b"RIFF");
@@ -478,10 +496,10 @@ pub async fn speak(
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         let cfg = crate::load_ai_config();
         let chosen = voice.as_deref().unwrap_or(&cfg.tts_voice);
-        if chosen.eq_ignore_ascii_case("phonon-noa") {
-            let wav = synth_local_noa(&text).map_err(|e| {
-                eprintln!("[phonon] error voz local: {}", e);
-                let log = phonon_dir().join("phonon.log");
+        if chosen.eq_ignore_ascii_case("kokoro-dora") {
+            let wav = synth_local_dora(&text).map_err(|e| {
+                eprintln!("[kokoro] error voz local: {}", e);
+                let log = kokoro_dir().join("kokoro.log");
                 let _ = std::fs::write(&log, &e);
                 e
             })?;

@@ -1172,8 +1172,8 @@ export default function App() {
     });
     if (res === 'failed') {
       showToast(tr('No pude hablar', 'Could not speak'));
-    } else if (res === 'browser' && aiConfig.tts_voice === 'phonon-noa') {
-      showToast(tr('Noa falló: mira phonon.log en la carpeta del modelo', 'Noa failed: check phonon.log in the model folder'));
+    } else if (res === 'browser' && aiConfig.tts_voice === 'kokoro-dora') {
+      showToast(tr('Dora falló: mira kokoro.log en la carpeta del modelo', 'Dora failed: check kokoro.log in the model folder'));
     }
   };
 
