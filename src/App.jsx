@@ -197,10 +197,11 @@ export default function App() {
   // ── Custom hooks ──
   const showToast = useCallback(msg => { setToast(msg); setTimeout(() => setToast(''), 2200); }, []);
   const tr = useCallback((es, en) => (getLanguage() === 'en' ? en : es), []);
-  const stats = useSystemStats(1500);
+  const stats = useSystemStats(3000, widgets.includes('sistema'));
   const { media, controlMedia } = useMedia(
     msg => showToast(tr('Error multimedia: ', 'Media error: ') + msg),
-    2000
+    3000,
+    widgets.includes('musica')
   );
   const { calConfig, setCalConfig, upcomingEvents, nextEvent, addLocalEvent, deleteLocalEvent, updateLocalEvent } = useCalendar(now, lang);
   const { city: weatherCity, setCity: setWeatherCity, weather } = useWeather();
