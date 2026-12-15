@@ -97,6 +97,18 @@ impl Drop for UnloadWhisperOnDrop {
     }
 }
 
+/// Devuelve a Windows las páginas que el modelo ocupaba. Sin esto el
+/// asignador las retiene y el Administrador de tareas sigue mostrando
+/// cientos de MB aunque el contexto ya se haya liberado.
+fn trim_working_set() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let _ = K32EmptyWorkingSet(GetCurrentProcess());
+    }
+}
+
 fn context(model_id: &str) -> Result<Arc<Mutex<whisper_rs::WhisperContext>>, String> {
     eprintln!("[WHISPER DEBUG] loading model: {}", model_id);
     let map = CONTEXTS.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
@@ -155,38 +167,45 @@ pub async fn transcribe_local(pcm_b64: String, model_id: String, lang: String) -
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
 
-        let ctx = context(&model_id)?;
-        let _unload = UnloadWhisperOnDrop;
-        let guard = ctx.lock().map_err(|e| e.to_string())?;
-        let mut state = guard.create_state().map_err(|e| e.to_string())?;
-
-        let mut params = whisper_rs::FullParams::new(whisper_rs::SamplingStrategy::Greedy { best_of: 1 });
-        params.set_n_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) as i32);
-        params.set_no_timestamps(true);
-        params.set_single_segment(false);
-        params.set_print_progress(false);
-        params.set_print_realtime(false);
-        params.set_print_timestamps(false);
-        let language = lang.trim();
-        if language.is_empty() || language.eq_ignore_ascii_case("auto") {
-            params.set_detect_language(true);
-        } else {
-            params.set_language(Some(language));
-        }
-
-        state
-            .full(params, &samples)
-            .map_err(|e| format!("No se pudo transcribir: {}", e))?;
-
-        let mut text = String::new();
-        for seg in state.as_iter() {
-            text.push_str(&seg.to_string());
-            text.push(' ');
-        }
-        Ok(clean_whisper_text(&text))
+        let text = transcribe_with_model(&model_id, &lang, &samples);
+        clear_whisper_contexts();
+        trim_working_set();
+        text
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn transcribe_with_model(model_id: &str, lang: &str, samples: &[f32]) -> Result<String, String> {
+    let ctx = context(model_id)?;
+    let _unload = UnloadWhisperOnDrop;
+    let guard = ctx.lock().map_err(|e| e.to_string())?;
+    let mut state = guard.create_state().map_err(|e| e.to_string())?;
+
+    let mut params = whisper_rs::FullParams::new(whisper_rs::SamplingStrategy::Greedy { best_of: 1 });
+    params.set_n_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) as i32);
+    params.set_no_timestamps(true);
+    params.set_single_segment(false);
+    params.set_print_progress(false);
+    params.set_print_realtime(false);
+    params.set_print_timestamps(false);
+    let language = lang.trim();
+    if language.is_empty() || language.eq_ignore_ascii_case("auto") {
+        params.set_detect_language(true);
+    } else {
+        params.set_language(Some(language));
+    }
+
+    state
+        .full(params, samples)
+        .map_err(|e| format!("No se pudo transcribir: {}", e))?;
+
+    let mut text = String::new();
+    for seg in state.as_iter() {
+        text.push_str(&seg.to_string());
+        text.push(' ');
+    }
+    Ok(clean_whisper_text(&text))
 }
 
 #[tauri::command]
