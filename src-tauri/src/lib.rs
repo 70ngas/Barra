@@ -540,6 +540,7 @@ pub fn run() {
             use tauri::{Emitter, Manager};
 
             crate::voice::clean_voice_files();
+            crate::voice::phonon_warmup();
 
             // Inicializar directorio de embeddings (Fase 3)
             crate::embeddings::init_embeddings_dir();
