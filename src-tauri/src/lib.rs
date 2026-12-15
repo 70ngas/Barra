@@ -540,7 +540,7 @@ pub fn run() {
             use tauri::{Emitter, Manager};
 
             crate::voice::clean_voice_files();
-            crate::voice::phonon_warmup();
+            crate::voice::kokoro_warmup();
 
             // Inicializar directorio de embeddings (Fase 3)
             crate::embeddings::init_embeddings_dir();
@@ -613,8 +613,8 @@ pub fn run() {
             list_ai_models,
             voice::transcribe_audio,
             voice::speak,
-            voice::phonon_model_status,
-            voice::download_phonon_model,
+            voice::kokoro_model_status,
+            voice::download_kokoro_model,
             voice::speak_external,
             voice::speak_sapi,
             whisper_local::list_whisper_models,
