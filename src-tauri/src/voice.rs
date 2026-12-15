@@ -357,6 +357,9 @@ fn synth_local_noa(text: &str) -> Result<Vec<u8>, String> {
                 dir.display()
             ));
         }
+        // Dos hilos bastan para hablar en tiempo real y no saturan la CPU
+        // de quien tenga un PC modesto.
+        xn::set_num_threads(2);
         let checkpoint = Checkpoint::locate(
             dir.to_string_lossy().as_ref(),
             ResolveOptions { quant: Quant::Q80, weights: None },
