@@ -617,6 +617,8 @@ pub fn run() {
             whisper_local::list_whisper_models,
             whisper_local::download_whisper_model,
             whisper_local::transcribe_local,
+            wen::get_wen_name,
+            wen::set_wen_name,
             whisper_local::delete_whisper_model,
             calendar::load_calendar_config,
             calendar::save_calendar_credentials,
