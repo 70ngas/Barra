@@ -26,9 +26,10 @@ export default function AjustesForm({
 }) {
   const L = key => t(lang, key);
   const [wenName, setWenName] = useState('');
-  const [kokoroReady, setPhononReady] = useState(false);
-  const [kokoroBusy, setPhononBusy] = useState(false);
-  useEffect(() => { invoke('kokoro_model_status').then(setPhononReady).catch(() => {}); }, []);
+  const [kokoroReady, setKokoroReady] = useState(false);
+  const [kokoroBusy, setKokoroBusy] = useState(false);
+  const [kokoroError, setKokoroError] = useState('');
+  useEffect(() => { invoke('kokoro_model_status').then(setKokoroReady).catch(() => {}); }, []);
   useEffect(() => { invoke('get_wen_name').then(n => setWenName(n || '')).catch(() => {}); }, []);
   const saveWenName = value => {
     setWenName(value);
