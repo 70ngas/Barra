@@ -26,10 +26,6 @@ export default function AjustesForm({
 }) {
   const L = key => t(lang, key);
   const [wenName, setWenName] = useState('');
-  const [kokoroReady, setKokoroReady] = useState(false);
-  const [kokoroBusy, setKokoroBusy] = useState(false);
-  const [kokoroError, setKokoroError] = useState('');
-  useEffect(() => { invoke('kokoro_model_status').then(setKokoroReady).catch(() => {}); }, []);
   useEffect(() => { invoke('get_wen_name').then(n => setWenName(n || '')).catch(() => {}); }, []);
   const saveWenName = value => {
     setWenName(value);
@@ -241,33 +237,12 @@ export default function AjustesForm({
       </div>
       <select aria-label={en ? 'Voice' : 'Voz'} value={aiConfig.tts_voice || 'es-ES-XimenaNeural'} onChange={e => setAiConfig(c => ({ ...c, tts_voice: e.target.value }))}>
         <option value="es-ES-XimenaNeural">Ximena · natural (es-ES)</option>
-        <option value="kokoro-dora">Dora · local sin API (Kokoro)</option>
         <option value="es-ES-ElviraNeural">{en ? 'Elvira · warm (es-ES)' : 'Elvira · cálida (es-ES)'}</option>
         <option value="es-ES-AlvaroNeural">{en ? 'Álvaro · deep (es-ES)' : 'Álvaro · grave (es-ES)'}</option>
         <option value="en-US-AriaNeural">Aria · natural (en-US)</option>
         <option value="en-GB-SoniaNeural">Sonia · natural (en-GB)</option>
         <option value="browser">{en ? 'Browser voice only' : 'Solo voz del navegador'}</option>
       </select>
-      {aiConfig.tts_voice === 'kokoro-dora' && !kokoroReady && (
-        <>
-          <div className="aihint">
-            {en ? 'Dora runs on this PC, no account or key. Downloads once, like Whisper.' : 'Dora funciona en este equipo, sin cuenta ni clave. Se descarga una sola vez, como Whisper.'}
-          </div>
-          <button type="button" className="opt" disabled={kokoroBusy} onClick={async () => {
-            setKokoroBusy(true);
-            try {
-              await invoke('download_kokoro_model');
-              setKokoroReady(true);
-              showToast?.(en ? 'Dora model downloaded' : 'Modelo de Dora descargado');
-            } catch (e) { setKokoroError(String(e)); showToast?.(String(e)); }
-            setKokoroBusy(false);
-          }}>{kokoroBusy ? (en ? 'Downloading…' : 'Descargando…') : (en ? 'Download Dora model (92 MB)' : 'Descargar modelo de Dora (92 MB)')}</button>
-          {kokoroError && <div className="aihint">{kokoroError}</div>}
-        </>
-      )}
-      {aiConfig.tts_voice === 'kokoro-dora' && kokoroReady && (
-        <div className="aihint">{en ? 'Dora model ready on this PC.' : 'Modelo de Dora listo en este equipo.'}</div>
-      )}
       <select aria-label={en ? 'Speech rate' : 'Ritmo de la voz'} value={aiConfig.tts_rate || '-8%'} onChange={e => setAiConfig(c => ({ ...c, tts_rate: e.target.value }))}>
         <option value="-15%">{en ? 'Calm' : 'Tranquilo'}</option>
         <option value="-8%">{en ? 'Natural' : 'Natural'}</option>
