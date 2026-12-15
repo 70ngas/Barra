@@ -2,6 +2,14 @@
 
 Todas las novedades de Barra, de la versión más reciente a la más antigua. Cada versión se publica también en [Releases](https://github.com/70ngas/Barra/releases), con su instalador.
 
+## Novedades en la 0.6.14
+
+- **Pensada para un PC modesto:** Whisper transcribe con 4 hilos como máximo y Barra solo consulta los módulos que están a la vista en la barra —clima, GitHub, cuotas, calendario, sistema y música dejan de trabajar en segundo plano si no los usas—.
+- **La memoria de Whisper vuelve a Windows:** tras transcribir, el proceso principal queda en unos 8 MB en vez de retener cientos.
+- **Wen abre enlaces:** si le pides tu repositorio, lo abre en tu navegador por defecto, y confirma lo que hizo sin contradecirse después.
+- **Cómo te llama Wen:** campo opcional en Ajustes para que te llame por tu nombre; vacío, no usa ninguno.
+- **Respuestas limpias:** se filtran caracteres invisibles y puntuación repetida que algunos modelos gratuitos cuelan en sus respuestas.
+
 ## Novedades en la 0.6.13
 
 - **Wen responde mucho antes:** ya no carga las ~20 herramientas en cada mensaje —solo las que tu petición necesita—, el modelo se calienta al pulsar el micrófono y se mantiene despierto media hora. Un saludo pasó de unos 20 segundos a la mitad.

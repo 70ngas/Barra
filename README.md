@@ -4,7 +4,7 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white), ![Tauri](https://img.shields.io/badge/Tauri-2.12-24C8DB?logo=tauri&logoColor=white), ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white), ![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white), [![Stars](https://img.shields.io/github/stars/70ngas/Barra?style=social)](https://github.com/70ngas/Barra/stargazers) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-Descarga el instalador (`Barra_0.6.13_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
+Descarga el instalador (`Barra_0.6.14_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
 
 ![Vista de Barra con sus módulos](docs/assets/hero.svg)
 
@@ -13,7 +13,7 @@ Descarga el instalador (`Barra_0.6.13_x64-setup.exe`) desde [Releases](https://g
 Barra is a floating dock for Windows 10/11 that lives alongside your taskbar and puts what you check every day at the edge of your screen: Wen, its AI assistant with an animated 3D portrait, voice dictation, music controls, system stats, calendar, tasks, notes, full weather and more. Interface in Spanish and English, and Wen works in both. No account, no telemetry — everything runs locally.
 It updates itself: when a new release is out, an arrow appears in the bar and a button in Settings → Updates.
 
-Download the installer (`Barra_0.6.13_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
+Download the installer (`Barra_0.6.14_x64-setup.exe`) from [Releases](https://github.com/70ngas/Barra/releases).
 
 ## ¿Qué es?
 
@@ -25,12 +25,13 @@ Su asistente, **Wen**, tiene un retrato 3D animado en el dock y en su panel —p
 ![Wen en sus cinco estados](docs/assets/wen-estados.svg)
 Wen en sus cinco estados: reposo, escuchando, pensando, hablando y error.
 
-## Novedades en la 0.6.13
+## Novedades en la 0.6.14
 
-- **Wen responde mucho antes:** ya no carga las ~20 herramientas en cada mensaje —solo las que tu petición necesita—, el modelo se calienta al pulsar el micrófono y se mantiene despierto media hora. Un saludo pasó de unos 20 segundos a la mitad.
-- **Habla frase a frase:** en vez de sintetizar la respuesta entera antes de sonar, Wen dice la primera frase mientras prepara la siguiente, así empieza a hablar antes en respuestas largas.
-- **Boca y aura con su voz real:** al hablar, la boca se abre cuando suena su voz y se cierra en las pausas, el retrato se acerca con el volumen y las ondas brillan con ella. Las preguntas suben un poco el tono y las exclamaciones aceleran apenas.
-- **Sin mezclar idiomas:** la instrucción de idioma cubre todas las frases de la respuesta, en español e inglés.
+- **Pensada para un PC modesto:** Whisper transcribe con 4 hilos como máximo y Barra solo consulta los módulos que están a la vista en la barra —clima, GitHub, cuotas, calendario, sistema y música dejan de trabajar en segundo plano si no los usas—.
+- **La memoria de Whisper vuelve a Windows:** tras transcribir, el proceso principal queda en unos 8 MB en vez de retener cientos.
+- **Wen abre enlaces:** si le pides tu repositorio, lo abre en tu navegador por defecto, y confirma lo que hizo sin contradecirse después.
+- **Cómo te llama Wen:** campo opcional en Ajustes para que te llame por tu nombre; vacío, no usa ninguno.
+- **Respuestas limpias:** se filtran caracteres invisibles y puntuación repetida que algunos modelos gratuitos cuelan en sus respuestas.
 
 Historial completo de cambios en [CHANGELOG.md](CHANGELOG.md) y en [Releases](https://github.com/70ngas/Barra/releases).
 
@@ -76,7 +77,7 @@ Historial completo de cambios en [CHANGELOG.md](CHANGELOG.md) y en [Releases](ht
 
 ## Instalación
 
-1. Descarga el instalador (`Barra_0.6.13_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
+1. Descarga el instalador (`Barra_0.6.14_x64-setup.exe`) desde **[Releases](https://github.com/70ngas/Barra/releases/latest)**.
 2. Ejecútalo: se instala para el usuario actual, sin necesidad de administrador.
 3. El asistente te permite **elegir los módulos** antes de terminar.
 4. Abre Barra desde el menú Inicio o el acceso directo del escritorio.
