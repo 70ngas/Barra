@@ -237,6 +237,7 @@ export default function AjustesForm({
       </div>
       <select aria-label={en ? 'Voice' : 'Voz'} value={aiConfig.tts_voice || 'es-ES-XimenaNeural'} onChange={e => setAiConfig(c => ({ ...c, tts_voice: e.target.value }))}>
         <option value="es-ES-XimenaNeural">Ximena · natural (es-ES)</option>
+        <option value="phonon-noa">Noa · local sin API (Phonon)</option>
         <option value="es-ES-ElviraNeural">{en ? 'Elvira · warm (es-ES)' : 'Elvira · cálida (es-ES)'}</option>
         <option value="es-ES-AlvaroNeural">{en ? 'Álvaro · deep (es-ES)' : 'Álvaro · grave (es-ES)'}</option>
         <option value="en-US-AriaNeural">Aria · natural (en-US)</option>

@@ -307,6 +307,96 @@ fn synth_to_mp3(
     Ok(mp3)
 }
 
+
+// --- Voz local Phonon (Noa) -------------------------------------------------
+// Modelo español 40m en %APPDATA%\barra\phonon-40m-es (descargado por la
+// persona desde Hugging Face: config.json, model.q8.gguf, tokenizer.json y
+// default-voice.safetensors). La voz Noa se baja una vez del catalogo
+// publico de voces. Sin API y sin internet tras esa primera descarga.
+fn phonon_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("barra").join("phonon-40m-es")
+}
+
+fn phonon_voice_file() -> Result<std::path::PathBuf, String> {
+    let path = phonon_dir().join("voices").join("Noa.safetensors");
+    if path.is_file() {
+        return Ok(path);
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let url = "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/b6FvJAiokjdqIti4.safetensors";
+    let status = Command::new("curl")
+        .args(["-L", "-s", "-o"])
+        .arg(&path)
+        .arg(url)
+        .status()
+        .map_err(|e| format!("No se pudo descargar la voz Noa: {}", e))?;
+    if !status.success() || !path.is_file() {
+        return Err("No se pudo descargar la voz Noa".into());
+    }
+    Ok(path)
+}
+
+fn synth_local_noa(text: &str) -> Result<Vec<u8>, String> {
+    use ptts::checkpoint::{Checkpoint, ResolveOptions};
+    use ptts::preprocess::Lang;
+    use ptts::synth::{DeviceKind, Quant, SpeechOptions, SynthApi};
+    use std::sync::{Mutex, OnceLock};
+    static SYNTH: OnceLock<Mutex<Option<ptts::synth::Synth>>> = OnceLock::new();
+    let cell = SYNTH.get_or_init(|| Mutex::new(None));
+    let mut guard = cell.lock().map_err(|_| "voz local bloqueada".to_string())?;
+    if guard.is_none() {
+        let dir = phonon_dir();
+        if !dir.join("model.q8.gguf").is_file() {
+            return Err(format!(
+                "Falta el modelo Phonon en {}: descarga config.json, model.q8.gguf, tokenizer.json y default-voice.safetensors desde huggingface.co/gradium/phonon-40m-es",
+                dir.display()
+            ));
+        }
+        let checkpoint = Checkpoint::locate(
+            dir.to_string_lossy().as_ref(),
+            ResolveOptions { quant: Quant::Q80, weights: None },
+        )
+        .map_err(|e| e.to_string())?;
+        let mut synth = checkpoint
+            .builder(Lang::Es)
+            .device(DeviceKind::Cpu)
+            .add_voice("Noa", phonon_voice_file()?)
+            .build()
+            .map_err(|e| e.to_string())?;
+        checkpoint.register_voices(&mut synth);
+        *guard = Some(synth);
+    }
+    let synth = guard.as_ref().unwrap();
+    let pcm = synth
+        .say_with(&speakable(text), &SpeechOptions::default().voice("Noa"))
+        .map_err(|e| e.to_string())?;
+    // WAV PCM16 mono a la frecuencia del modelo, listo para playInApp.
+    let rate = synth.sample_rate();
+    let mut wav = Vec::with_capacity(44 + pcm.len() * 2);
+    let data_len = (pcm.len() * 2) as u32;
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&rate.to_le_bytes());
+    wav.extend_from_slice(&(rate * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    for s in pcm {
+        wav.extend_from_slice(&((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+    }
+    Ok(wav)
+}
+
 /// Sintetiza y devuelve el mp3 en base64 para reproducirlo dentro de la app.
 #[tauri::command]
 pub async fn speak(
@@ -318,6 +408,15 @@ pub async fn speak(
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let cfg = crate::load_ai_config();
+        let chosen = voice.as_deref().unwrap_or(&cfg.tts_voice);
+        if chosen.eq_ignore_ascii_case("phonon-noa") {
+            let wav = synth_local_noa(&text)?;
+            if wav.is_empty() {
+                return Err("Audio vacío".into());
+            }
+            return Ok(STANDARD.encode(wav));
+        }
         let mp3 = synth_to_mp3(
             &text,
             voice.as_deref(),
