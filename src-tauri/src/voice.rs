@@ -374,13 +374,9 @@ fn synth_local_noa(text: &str) -> Result<Vec<u8>, String> {
         // Dos hilos bastan para hablar en tiempo real y no saturan la CPU
         // de quien tenga un PC modesto.
         xn::set_num_threads(2);
-        // Con pesos f32 presentes, Auto prefiere la GPU (Vulkan) y cae a
-        // CPU si no arranca; con q8, la sintesis es en CPU con 2 hilos.
-        let quant = if dir.join("model.safetensors").is_file() {
-            Quant::F32
-        } else {
-            Quant::Q80
-        };
+        // q8 en CPU con 2 hilos: la GPU Vulkan exige el SDK al compilar,
+        // inviable para quien instala Barra; q8 ademas es mas ligero.
+        let quant = Quant::Q80;
         let checkpoint = Checkpoint::locate(
             dir.to_string_lossy().as_ref(),
             ResolveOptions { quant, weights: None },
@@ -388,7 +384,7 @@ fn synth_local_noa(text: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())?;
         let mut synth = checkpoint
             .builder(Lang::Es)
-            .device(DeviceKind::Auto)
+            .device(DeviceKind::Cpu)
             .add_voice("Noa", phonon_voice_file()?)
             .build()
             .map_err(|e| e.to_string())?;
