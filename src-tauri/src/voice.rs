@@ -341,6 +341,51 @@ fn phonon_voice_file() -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
+
+/// Estado del modelo local: la interfaz muestra descargar o listo.
+#[tauri::command]
+pub fn phonon_model_status() -> bool {
+    phonon_dir().join("model.q8.gguf").is_file()
+}
+
+/// Descarga el modelo espanol desde Hugging Face con el token de la
+/// persona (el modelo exige aceptar sus terminos; el token no se guarda).
+#[tauri::command]
+pub async fn download_phonon_model(token: String) -> Result<(), String> {
+    let token = token.trim().to_string();
+    if token.is_empty() {
+        return Err("Pega tu token de Hugging Face".into());
+    }
+    let dir = phonon_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let client = reqwest::Client::new();
+    for name in ["config.json", "model.q8.gguf", "tokenizer.json", "default-voice.safetensors"] {
+        let url = format!(
+            "https://huggingface.co/gradium/phonon-40m-es/resolve/main/{}",
+            name
+        );
+        let response = client
+            .get(&url)
+            .bearer_auth(&token)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "Hugging Face rechazo la descarga de {} ({}): acepta los terminos del modelo y revisa el token",
+                name,
+                response.status()
+            ));
+        }
+        let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+        if bytes.len() < 100 {
+            return Err(format!("Descarga vacia de {}", name));
+        }
+        std::fs::write(dir.join(name), &bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Precarga el modelo en segundo plano al arrancar si Noa es la voz
 /// elegida, para que la primera frase no pague la carga.
 pub fn phonon_warmup() {
