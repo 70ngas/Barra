@@ -26,6 +26,7 @@ windows = { version = "0.62", features = ["Media_Control", "Foundation", "Win32_
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 whisper-rs = "0.16"
 ptts = { version = "0.9", features = ["hf"] }
+xn = "0.2"
 tauri-plugin-process = "2"
 urlencoding = "2"
 
