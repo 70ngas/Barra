@@ -273,6 +273,13 @@ fn synth_to_mp3(
         "es-ES-XimenaNeural"
     };
     let voice = pick(voice_override, &cfg.tts_voice, default_voice);
+    // Una voz guardada que ya no existe (p. ej. de un prototipo) cae a la
+    // predeterminada en vez de fallar y sonar la del navegador.
+    let voice = if voice.contains("Neural") || voice.eq_ignore_ascii_case("browser") {
+        voice
+    } else {
+        default_voice.to_string()
+    };
     if voice.eq_ignore_ascii_case("browser") {
         return Err("browser-tts".into());
     }
