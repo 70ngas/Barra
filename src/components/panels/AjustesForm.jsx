@@ -26,6 +26,10 @@ export default function AjustesForm({
 }) {
   const L = key => t(lang, key);
   const [wenName, setWenName] = useState('');
+  const [phononReady, setPhononReady] = useState(false);
+  const [hfToken, setHfToken] = useState('');
+  const [phononBusy, setPhononBusy] = useState(false);
+  useEffect(() => { invoke('phonon_model_status').then(setPhononReady).catch(() => {}); }, []);
   useEffect(() => { invoke('get_wen_name').then(n => setWenName(n || '')).catch(() => {}); }, []);
   const saveWenName = value => {
     setWenName(value);
@@ -244,6 +248,27 @@ export default function AjustesForm({
         <option value="en-GB-SoniaNeural">Sonia · natural (en-GB)</option>
         <option value="browser">{en ? 'Browser voice only' : 'Solo voz del navegador'}</option>
       </select>
+      {aiConfig.tts_voice === 'phonon-noa' && !phononReady && (
+        <>
+          <div className="aihint">
+            {en ? 'Noa runs on this PC. Accept the model terms at huggingface.co/gradium/phonon-40m-es, create a Read token and paste it once; it is not stored.' : 'Noa funciona en este equipo. Acepta los términos del modelo en huggingface.co/gradium/phonon-40m-es, crea un token Read y pégalo una vez; no se guarda.'}
+          </div>
+          <input type="password" value={hfToken} onChange={e => setHfToken(e.target.value)}
+            placeholder={en ? 'Hugging Face token' : 'Token de Hugging Face'} />
+          <button type="button" disabled={phononBusy || !hfToken.trim()} onClick={async () => {
+            setPhononBusy(true);
+            try {
+              await invoke('download_phonon_model', { token: hfToken });
+              setPhononReady(true); setHfToken('');
+              showToast?.(en ? 'Noa model downloaded' : 'Modelo de Noa descargado');
+            } catch (e) { showToast?.(String(e)); }
+            setPhononBusy(false);
+          }}>{phononBusy ? (en ? 'Downloading…' : 'Descargando…') : (en ? 'Download Noa model (75 MB)' : 'Descargar modelo de Noa (75 MB)')}</button>
+        </>
+      )}
+      {aiConfig.tts_voice === 'phonon-noa' && phononReady && (
+        <div className="aihint">{en ? 'Noa model ready on this PC.' : 'Modelo de Noa listo en este equipo.'}</div>
+      )}
       <select aria-label={en ? 'Speech rate' : 'Ritmo de la voz'} value={aiConfig.tts_rate || '-8%'} onChange={e => setAiConfig(c => ({ ...c, tts_rate: e.target.value }))}>
         <option value="-15%">{en ? 'Calm' : 'Tranquilo'}</option>
         <option value="-8%">{en ? 'Natural' : 'Natural'}</option>

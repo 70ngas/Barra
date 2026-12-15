@@ -613,6 +613,8 @@ pub fn run() {
             list_ai_models,
             voice::transcribe_audio,
             voice::speak,
+            voice::phonon_model_status,
+            voice::download_phonon_model,
             voice::speak_external,
             voice::speak_sapi,
             whisper_local::list_whisper_models,
