@@ -1742,6 +1742,38 @@ fn looks_like_tool_error(err: &str) -> bool {
         || (e.contains("400") && e.contains("tool"))
 }
 
+/// Limpia la respuesta del modelo: algunos modelos gratuitos sueltan
+/// caracteres invisibles de ancho cero y rachas de puntuacion que se
+/// ven como basura en la burbuja y suenan peor al leerlos en voz alta.
+fn sanitize_answer(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut last_was_space = false;
+    let mut punct_run = 0usize;
+    for c in s.chars() {
+        if matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' | '\u{00ad}') {
+            continue;
+        }
+        if c.is_whitespace() {
+            if !last_was_space && !out.is_empty() {
+                out.push(' ');
+            }
+            last_was_space = true;
+            continue;
+        }
+        last_was_space = false;
+        if matches!(c, '.' | '…' | '!' | '¡' | '?' | '¿') {
+            punct_run += 1;
+            if punct_run > 3 {
+                continue;
+            }
+        } else {
+            punct_run = 0;
+        }
+        out.push(c);
+    }
+    out.trim().trim_end_matches(|c| c == '…' || c == ' ').to_string()
+}
+
 fn clean_phrase(s: &str) -> String {
     s.trim_matches(|c: char| {
         !c.is_alphanumeric() && c != ' ' && c != 'á' && c != 'é' && c != 'í'
@@ -2201,7 +2233,7 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
             continue;
         }
 
-        answer = content;
+        answer = sanitize_answer(&content);
         break;
     }
 
