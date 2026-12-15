@@ -436,6 +436,8 @@ pub async fn speak(
         if chosen.eq_ignore_ascii_case("phonon-noa") {
             let wav = synth_local_noa(&text).map_err(|e| {
                 eprintln!("[phonon] error voz local: {}", e);
+                let log = phonon_dir().join("phonon.log");
+                let _ = std::fs::write(&log, &e);
                 e
             })?;
             if wav.is_empty() {
