@@ -363,6 +363,7 @@ fn synth_local_noa(text: &str) -> Result<Vec<u8>, String> {
     static SYNTH: OnceLock<Mutex<Option<ptts::synth::Synth>>> = OnceLock::new();
     let cell = SYNTH.get_or_init(|| Mutex::new(None));
     let mut guard = cell.lock().map_err(|_| "voz local bloqueada".to_string())?;
+    let t0 = std::time::Instant::now();
     if guard.is_none() {
         let dir = phonon_dir();
         if !dir.join("model.q8.gguf").is_file() {
@@ -390,11 +391,13 @@ fn synth_local_noa(text: &str) -> Result<Vec<u8>, String> {
             .map_err(|e| e.to_string())?;
         checkpoint.register_voices(&mut synth);
         *guard = Some(synth);
+        eprintln!("[phonon] modelo cargado en {:?}", t0.elapsed());
     }
     let synth = guard.as_ref().unwrap();
     let pcm = synth
         .say_with(&speakable(text), &SpeechOptions::default().voice("Noa"))
         .map_err(|e| e.to_string())?;
+    eprintln!("[phonon] sintesis en {:?} ({} muestras)", t0.elapsed(), pcm.len());
     // WAV PCM16 mono a la frecuencia del modelo, listo para playInApp.
     let rate = synth.sample_rate();
     let mut wav = Vec::with_capacity(44 + pcm.len() * 2);
