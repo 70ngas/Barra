@@ -252,15 +252,16 @@ export default function AjustesForm({
           <div className="aihint">
             {en ? 'Dora runs on this PC, no account or key. Downloads once, like Whisper.' : 'Dora funciona en este equipo, sin cuenta ni clave. Se descarga una sola vez, como Whisper.'}
           </div>
-          <button type="button" disabled={kokoroBusy} onClick={async () => {
+          <button type="button" className="opt" disabled={kokoroBusy} onClick={async () => {
             setKokoroBusy(true);
             try {
               await invoke('download_kokoro_model');
               setKokoroReady(true);
               showToast?.(en ? 'Dora model downloaded' : 'Modelo de Dora descargado');
-            } catch (e) { showToast?.(String(e)); }
+            } catch (e) { setKokoroError(String(e)); showToast?.(String(e)); }
             setKokoroBusy(false);
           }}>{kokoroBusy ? (en ? 'Downloading…' : 'Descargando…') : (en ? 'Download Dora model (92 MB)' : 'Descargar modelo de Dora (92 MB)')}</button>
+          {kokoroError && <div className="aihint">{kokoroError}</div>}
         </>
       )}
       {aiConfig.tts_voice === 'kokoro-dora' && kokoroReady && (
