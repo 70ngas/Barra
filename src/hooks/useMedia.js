@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 
-export function useMedia(onError, intervalMs = 2000) {
+export function useMedia(onError, intervalMs = 3000, enabled = true) {
   const [media, setMedia] = useState(null);
 
   const refreshMedia = useCallback(() => {
@@ -9,10 +9,11 @@ export function useMedia(onError, intervalMs = 2000) {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     refreshMedia();
     const h = setInterval(refreshMedia, intervalMs);
     return () => clearInterval(h);
-  }, [refreshMedia, intervalMs]);
+  }, [refreshMedia, intervalMs, enabled]);
 
   const controlMedia = useCallback(
     async action => {

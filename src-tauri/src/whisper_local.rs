@@ -183,7 +183,7 @@ fn transcribe_with_model(model_id: &str, lang: &str, samples: &[f32]) -> Result<
     let mut state = guard.create_state().map_err(|e| e.to_string())?;
 
     let mut params = whisper_rs::FullParams::new(whisper_rs::SamplingStrategy::Greedy { best_of: 1 });
-    params.set_n_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) as i32);
+    params.set_n_threads(std::thread::available_parallelism().map(|n| n.get().min(4)).unwrap_or(4) as i32); // PC modesto: no saturar
     params.set_no_timestamps(true);
     params.set_single_segment(false);
     params.set_print_progress(false);
