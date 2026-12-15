@@ -203,10 +203,10 @@ export default function App() {
     3000,
     widgets.includes('musica')
   );
-  const { calConfig, setCalConfig, upcomingEvents, nextEvent, addLocalEvent, deleteLocalEvent, updateLocalEvent } = useCalendar(now, lang);
-  const { city: weatherCity, setCity: setWeatherCity, weather } = useWeather();
-  const { user: githubUser, setUser: setGithubUser, events: ghEvents, recent: ghRecent, error: ghError, label: ghLabel } = useGithub(lang);
-  const { limits: aiLimits, error: limitsError } = useAiLimits();
+  const { calConfig, setCalConfig, upcomingEvents, nextEvent, addLocalEvent, deleteLocalEvent, updateLocalEvent } = useCalendar(now, lang, widgets.includes('agenda') || widgets.includes('calendario'));
+  const { city: weatherCity, setCity: setWeatherCity, weather } = useWeather(widgets.includes('clima'));
+  const { user: githubUser, setUser: setGithubUser, events: ghEvents, recent: ghRecent, error: ghError, label: ghLabel } = useGithub(lang, widgets.includes('github'));
+  const { limits: aiLimits, error: limitsError } = useAiLimits(widgets.includes('limites'));
   const updater = useUpdater();
   const updateNoticed = useRef('');
   useEffect(() => {
