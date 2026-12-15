@@ -435,6 +435,24 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
                 }
             }
         }),
+        // url_open
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "url_open",
+                "description": "Abre una URL en el navegador predeterminado. Úsala cuando el usuario pida abrir un enlace o un repositorio que aparezca en el contexto; nunca inventes la URL.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["url"],
+                    "properties": {
+                        "url": {
+                            "type": "string",
+                            "description": "URL completa https a abrir, tal como aparece en el contexto"
+                        }
+                    }
+                }
+            }
+        }),
         // media_control
         serde_json::json!({
             "type": "function",
@@ -602,6 +620,8 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
             ("Lee las notas guardadas.", "Read the saved notes."),
             ("Abre una aplicación del Menú Inicio de Windows.", "Open an app from the Windows Start menu."),
             ("Nombre de la aplicación a abrir", "Name of the app to open"),
+            ("Abre una URL en el navegador predeterminado. Úsala cuando el usuario pida abrir un enlace o un repositorio que aparezca en el contexto; nunca inventes la URL.", "Open a URL in the default browser. Use it when the user asks to open a link or repository from the context; never invent the URL."),
+            ("URL completa https a abrir, tal como aparece en el contexto", "Full https URL to open, exactly as it appears in the context"),
             ("Controla la música reproducida (Spotify, Edge, VLC, etc.).", "Control playing music (Spotify, Edge, VLC, etc.)."),
             ("Acción a realizar", "Action to perform"),
             ("Obtiene el clima completo de una ciudad usando Open-Meteo: temperatura, estado, máxima, mínima, humedad, viento y probabilidad de lluvia.", "Get the full weather for a city from Open-Meteo: temperature, conditions, high, low, humidity, wind and rain probability."),
@@ -677,9 +697,10 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
             &[
                 "abre", "abrir", "lanza", "ejecuta", "música", "musica", "canción",
                 "cancion", "reproduce", "pausa", "volumen", "open", "launch", "music",
-                "song", "pause",
+                "song", "pause", "navegador", "browser", "enlace", "link",
+                "repositorio", "repository", "github",
             ],
-            &["app_open", "media_control"],
+            &["app_open", "url_open", "media_control"],
         ),
         (
             &[
@@ -796,9 +817,9 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
     };
 
     let tool_guidance = if lang == "en" {
-        "Use tools ONLY when the user explicitly asks for something concrete (create a task, calendar, note, weather, open an app, control music, check the system). Do not call tools for greetings or general chat. Answer in plain text unless there is a clear action. This message's context includes real data already downloaded by the modules (GitHub, Pomodoro, AI limits, iCal events and weather): treat it as truth, and if a fact is in neither the tools nor the context, say you do not have it instead of inventing it. The first line of a context list is the most recent item. The context weather is already complete (high, low, humidity, wind and rain): if asked for more data about that city, give it from the context, and use weather_now for another city. Never attribute the context weather to a city other than the one named on that line. If the user names a module with a similar name, they mean that context module."
+        "Use tools ONLY when the user explicitly asks for something concrete (create a task, calendar, note, weather, open an app, control music, check the system). Do not call tools for greetings or general chat. Answer in plain text unless there is a clear action. This message's context includes real data already downloaded by the modules (GitHub, Pomodoro, AI limits, iCal events and weather): treat it as truth, and if a fact is in neither the tools nor the context, say you do not have it instead of inventing it. The first line of a context list is the most recent item. The context weather is already complete (high, low, humidity, wind and rain): if asked for more data about that city, give it from the context, and use weather_now for another city. Never attribute the context weather to a city other than the one named on that line. Context lines may include URLs in parentheses: never read a URL out loud; if the user asks to open that link or repository in the browser, call url_open with that exact URL instead of saying you cannot. Never offer an action you have no tool for. If the user names a module with a similar name, they mean that context module."
     } else {
-        "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. El clima del contexto ya es completo (máxima, mínima, humedad, viento y lluvia): si piden más datos de esa ciudad, dalos desde el contexto, y usa weather_now para otra ciudad. Nunca atribuyas el clima del contexto a una ciudad distinta de la indicada en esa línea. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto."
+        "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. El clima del contexto ya es completo (máxima, mínima, humedad, viento y lluvia): si piden más datos de esa ciudad, dalos desde el contexto, y usa weather_now para otra ciudad. Nunca atribuyas el clima del contexto a una ciudad distinta de la indicada en esa línea. Las líneas del contexto pueden incluir URL entre paréntesis: nunca leas una URL en voz alta; si el usuario pide abrir ese enlace o repositorio en el navegador, llama a url_open con esa URL exacta en vez de decir que no puedes. Nunca ofrezcas una acción para la que no tengas herramienta. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto."
     };
 
     // El contexto local es volátil (hora, tareas, eventos): va al final del
@@ -1339,6 +1360,14 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                 return Err(if en { "app name required" } else { "falta el nombre de la app" }.to_string());
             }
             Ok(format!("APP_OPEN:{}", name))
+        }
+
+        "url_open" => {
+            let url = super::arg_str(&tool_call.function.arguments, "url");
+            if !(url.starts_with("https://") || url.starts_with("http://")) {
+                return Err(if en { "invalid url" } else { "url no válida" }.to_string());
+            }
+            Ok(format!("URL_OPEN:{}", url))
         }
 
         "media_control" => {
