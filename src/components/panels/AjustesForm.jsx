@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Settings } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { LANGS, t } from '../../i18n/index.js';
@@ -25,6 +25,12 @@ export default function AjustesForm({
   showToast
 }) {
   const L = key => t(lang, key);
+  const [wenName, setWenName] = useState('');
+  useEffect(() => { invoke('get_wen_name').then(n => setWenName(n || '')).catch(() => {}); }, []);
+  const saveWenName = value => {
+    setWenName(value);
+    invoke('set_wen_name', { name: value }).catch(() => {});
+  };
   const en = lang === 'en';
   const BUILTIN_PROFILES = { trabajo: 'Work', foco: 'Focus', personal: 'Personal', actual: 'Current' };
   const profileLabel = p => (en ? BUILTIN_PROFILES[p.id] || p.label : p.label);
@@ -130,6 +136,11 @@ export default function AjustesForm({
         </div>
         <input type="text" placeholder={en ? 'City' : 'Ciudad'} aria-label={en ? 'City' : 'Ciudad'} value={weatherCity} onChange={e => setWeatherCity(e.target.value)} />
         <input type="text" placeholder={en ? 'GitHub username' : 'Usuario de GitHub'} aria-label={en ? 'GitHub username' : 'Usuario de GitHub'} value={githubUser} onChange={e => setGithubUser(e.target.value)} />
+        <p><strong>{en ? 'What Wen calls you' : 'Cómo te llama Wen'}</strong></p>
+        <div className="aihint">
+          {en ? 'Optional. Leave it empty and Wen will not use any name.' : 'Opcional. Déjalo vacío y Wen no usará ningún nombre.'}
+        </div>
+        <input type="text" maxLength={40} placeholder={en ? 'Your name' : 'Tu nombre'} aria-label={en ? 'What Wen calls you' : 'Cómo te llama Wen'} value={wenName} onChange={e => saveWenName(e.target.value)} />
         <p><strong>{en ? 'Calendar (iCal)' : 'Calendario (iCal)'}</strong></p>
         <div className="aihint">
           {calConfig.ics_url ? L('icsConfigured') : L('icsMissing')}

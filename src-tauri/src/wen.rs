@@ -160,3 +160,17 @@ pub fn save_state(state: &WenState) {
         let _ = std::fs::write(state_path(), json);
     }
 }
+
+/// Nombre con el que Wen llama a la persona. Lo fija cada usuario en
+/// Ajustes; sin nombre guardado, Wen habla de tu y nunca inventa uno.
+#[tauri::command]
+pub fn get_wen_name() -> String {
+    load_state().name
+}
+
+#[tauri::command]
+pub fn set_wen_name(name: String) {
+    let mut state = load_state();
+    state.name = name.trim().chars().take(40).collect();
+    save_state(&state);
+}
