@@ -115,7 +115,7 @@ export async function fetchWeatherFor(name) {
   };
 }
 
-export function useWeather() {
+export function useWeather(enabled = true) {
   const [city, setCityState] = useState(() => load('weather_city', ''));
   const [coords, setCoords] = useState(() => load('weather_coords', null));
   const [weather, setWeather] = useState(null);
@@ -129,12 +129,14 @@ export function useWeather() {
   };
 
   useEffect(() => {
+    if (!enabled) return;
     const h = setInterval(() => setRefresh(r => r + 1), 10 * 60 * 1000);
     return () => clearInterval(h);
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
     let alive = true;
+    if (!enabled) return;
     const name = city.trim();
     if (!name) {
       setWeather(null);
@@ -183,7 +185,7 @@ export function useWeather() {
     return () => {
       alive = false;
     };
-  }, [city, coords, refresh]);
+  }, [city, coords, refresh, enabled]);
 
   return { city, setCity, weather };
 }

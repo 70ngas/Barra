@@ -12,7 +12,7 @@ const LABELS = {
   ReleaseEvent: 'release'
 };
 
-export function useGithub(lang = 'es') {
+export function useGithub(lang = 'es', enabled = true) {
   const [user, setUserState] = useState(() => load('github_user', ''));
   const [events, setEvents] = useState([]);
   const [repos, setRepos] = useState([]);
@@ -25,11 +25,13 @@ export function useGithub(lang = 'es') {
   };
 
   useEffect(() => {
+    if (!enabled) return;
     const h = setInterval(() => setRefresh(r => r + 1), 5 * 60 * 1000);
     return () => clearInterval(h);
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
+    if (!enabled) return;
     if (!user) {
       setEvents([]);
       setRepos([]);
@@ -63,7 +65,7 @@ export function useGithub(lang = 'es') {
     return () => {
       alive = false;
     };
-  }, [user, refresh, lang]);
+  }, [user, refresh, lang, enabled]);
 
   // Eventos del feed + pushes que el feed aún no ha generado (pushed_at de
   // repos más nuevo que el último evento conocido de ese repo).

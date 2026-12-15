@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { load, save, scheduleNotice, clearNotice, getUpcomingEvents, norm } from '../utils/helpers';
 
-export function useCalendar(now, lang = 'es') {
+export function useCalendar(now, lang = 'es', enabled = true) {
   const en = lang === 'en';
   const [calConfig, setCalConfig] = useState({ ics_url: '' });
   const [realEvent, setRealEvent] = useState(null);
@@ -31,11 +31,12 @@ export function useCalendar(now, lang = 'es') {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     const loadEv = () => invoke('get_next_event').then(setRealEvent).catch(() => setRealEvent(null));
     loadEv();
     const h = setInterval(loadEv, 5 * 60 * 1000);
     return () => clearInterval(h);
-  }, [calConfig.ics_url]);
+  }, [calConfig.ics_url, enabled]);
 
   useEffect(() => {
     if (suppressSaveRef.current) { suppressSaveRef.current = false; return; }
