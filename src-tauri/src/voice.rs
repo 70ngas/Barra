@@ -411,7 +411,10 @@ pub async fn speak(
         let cfg = crate::load_ai_config();
         let chosen = voice.as_deref().unwrap_or(&cfg.tts_voice);
         if chosen.eq_ignore_ascii_case("phonon-noa") {
-            let wav = synth_local_noa(&text)?;
+            let wav = synth_local_noa(&text).map_err(|e| {
+                eprintln!("[phonon] error voz local: {}", e);
+                e
+            })?;
             if wav.is_empty() {
                 return Err("Audio vacío".into());
             }
