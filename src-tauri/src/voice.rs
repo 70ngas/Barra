@@ -341,6 +341,20 @@ fn phonon_voice_file() -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
+/// Precarga el modelo en segundo plano al arrancar si Noa es la voz
+/// elegida, para que la primera frase no pague la carga.
+pub fn phonon_warmup() {
+    let cfg = crate::load_ai_config();
+    if !cfg.tts_voice.eq_ignore_ascii_case("phonon-noa") {
+        return;
+    }
+    std::thread::spawn(|| {
+        if let Err(e) = synth_local_noa("Hola.") {
+            eprintln!("[phonon] precarga: {}", e);
+        }
+    });
+}
+
 fn synth_local_noa(text: &str) -> Result<Vec<u8>, String> {
     use ptts::checkpoint::{Checkpoint, ResolveOptions};
     use ptts::preprocess::Lang;
