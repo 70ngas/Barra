@@ -111,8 +111,9 @@ export function buildModuleContext({
       const label = githubLabel ? githubLabel(ev.type) : ev.type;
       // Solo el nombre del repo: «Barra» suena humano, «70ngas/Barra» no.
       const repo = (ev.repo?.name || '?').split('/').pop();
+      const repoUrl = ev.repo?.name ? ` (https://github.com/${ev.repo.name})` : '';
       const when = fmtRelativePast(ev.created_at, now, en);
-      return when ? `${label} en ${repo}, ${when}` : `${label} en ${repo}`;
+      return when ? `${label} en ${repo}${repoUrl}, ${when}` : `${label} en ${repo}${repoUrl}`;
     });
     lines.push(en ? `GitHub (${user}): ${parts.join('; ')}` : `GitHub (${user}): ${parts.join('; ')}`);
   }

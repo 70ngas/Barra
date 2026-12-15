@@ -629,6 +629,7 @@ pub fn run() {
             system_stats::get_system_stats,
             apps::list_apps,
             apps::open_app,
+            apps::open_url,
             media::get_media_info,
             media::media_control,
             get_cursor_position,

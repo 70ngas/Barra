@@ -1040,6 +1040,8 @@ export default function App() {
           if (found) {
             try { await invoke('open_app', { path: found.path }); } catch {}
           }
+        } else if (act?.name === 'url_open') {
+          try { await invoke('open_url', { url: String(act.args?.url || '') }); } catch {}
         } else if (act?.name === 'media_control') {
           try { await invoke('media_control', { action: String(act.args?.action || '') }); } catch {}
         }

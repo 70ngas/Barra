@@ -78,3 +78,29 @@ pub fn open_app(path: String) -> Result<(), String> {
         Err("Solo disponible en Windows".to_string())
     }
 }
+
+/// Abre una URL en el navegador predeterminado. Solo http/https y sin
+/// caracteres que puedan romper el comando: Wen la invoca con enlaces
+/// del contexto (p. ej. el repositorio de GitHub), nunca texto libre.
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    let url = url.trim();
+    let valid = (url.starts_with("https://") || url.starts_with("http://"))
+        && !url.chars().any(|c| c.is_whitespace() || c == '"' || c == '^' || c == '&' || c == '|');
+    if !valid {
+        return Err("URL no válida".to_string());
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", "", url]);
+        crate::quiet::hidden(&mut cmd)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Solo disponible en Windows".to_string())
+    }
+}
