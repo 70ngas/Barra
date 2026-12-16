@@ -489,6 +489,22 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
                 }
             }
         }),
+
+        // file_open
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "file_open",
+                "description": "Abre un archivo del Escritorio del usuario con su aplicacion predeterminada.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {
+                        "name": {"type": "string", "description": "Nombre del archivo en el Escritorio, p. ej. wen.txt"}
+                    }
+                }
+            }
+        }),
         // media_control
         serde_json::json!({
             "type": "function",
@@ -736,7 +752,7 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
                 "song", "pause", "navegador", "browser", "enlace", "link",
                 "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file",
             ],
-            &["app_open", "url_open", "media_control", "ui_click", "file_create"],
+            &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open"],
         ),
         (
             &[
@@ -1438,6 +1454,22 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
             match std::fs::write(desktop.join(safe.trim()), &content) {
                 Ok(()) => Ok(if en { format!("Created {} on the Desktop.", safe.trim()) } else { format!("Creado {} en el Escritorio.", safe.trim()) }),
                 Err(e) => Ok(if en { format!("I could not create the file: {}", e) } else { format!("No pude crear el archivo: {}", e) }),
+            }
+        }
+
+
+        "file_open" => {
+            let name = super::arg_str(&tool_call.function.arguments, "name");
+            let safe: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ')).collect();
+            let desktop = std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Desktop")).unwrap_or_default();
+            let path = desktop.join(safe.trim());
+            if !path.exists() {
+                Ok(if en { format!("I cannot find {} on the Desktop.", safe.trim()) } else { format!("No encuentro {} en el Escritorio.", safe.trim()) })
+            } else {
+                let mut cmd = std::process::Command::new("cmd");
+                cmd.args(["/C", "start", "", &path.to_string_lossy()]);
+                crate::quiet::hidden(&mut cmd).spawn().map_err(|e| e.to_string())?;
+                Ok(if en { format!("Opening {}.", safe.trim()) } else { format!("Abriendo {}.", safe.trim()) })
             }
         }
 
