@@ -472,6 +472,23 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
                 }
             }
         }),
+
+        // file_create
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "file_create",
+                "description": "Crea un archivo de texto en el Escritorio del usuario con el contenido indicado.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["name", "content"],
+                    "properties": {
+                        "name": {"type": "string", "description": "Nombre del archivo, p. ej. wen.txt"},
+                        "content": {"type": "string", "description": "Contenido de texto del archivo"}
+                    }
+                }
+            }
+        }),
         // media_control
         serde_json::json!({
             "type": "function",
@@ -717,9 +734,9 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
                 "abre", "abrir", "lanza", "ejecuta", "música", "musica", "canción",
                 "cancion", "reproduce", "pausa", "volumen", "open", "launch", "music",
                 "song", "pause", "navegador", "browser", "enlace", "link",
-                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button",
+                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file",
             ],
-            &["app_open", "url_open", "media_control", "ui_click"],
+            &["app_open", "url_open", "media_control", "ui_click", "file_create"],
         ),
         (
             &[
@@ -836,9 +853,9 @@ pub fn build_system_prompt(lang: &str, context: &str) -> String {
     };
 
     let tool_guidance = if lang == "en" {
-        "Use tools ONLY when the user explicitly asks for something concrete (create a task, calendar, note, weather, open an app, control music, check the system). Do not call tools for greetings or general chat. Answer in plain text unless there is a clear action. This message's context includes real data already downloaded by the modules (GitHub, Pomodoro, AI limits, iCal events and weather): treat it as truth, and if a fact is in neither the tools nor the context, say you do not have it instead of inventing it. The first line of a context list is the most recent item. The context weather is already complete (high, low, humidity, wind and rain): if asked for more data about that city, give it from the context, and use weather_now for another city. Never attribute the context weather to a city other than the one named on that line. Context lines may include URLs in parentheses: never read a URL out loud; if the user asks to open that link or repository in the browser, call url_open with that exact URL instead of saying you cannot. If the user asks to open a website (YouTube, GitHub, a page), call url_open with its https address directly; do not open the browser app first. Never offer an action you have no tool for. Stay consistent: if a tool just did something, confirm it and never later claim you cannot do it; if you previously said you could not but now have the tool or the data, just do it. If the user names a module with a similar name, they mean that context module."
+        "Use tools ONLY when the user explicitly asks for something concrete (create a task, calendar, note, weather, open an app, control music, check the system). Do not call tools for greetings or general chat. Answer in plain text unless there is a clear action. This message's context includes real data already downloaded by the modules (GitHub, Pomodoro, AI limits, iCal events and weather): treat it as truth, and if a fact is in neither the tools nor the context, say you do not have it instead of inventing it. The first line of a context list is the most recent item. The context weather is already complete (high, low, humidity, wind and rain): if asked for more data about that city, give it from the context, and use weather_now for another city. Never attribute the context weather to a city other than the one named on that line. Context lines may include URLs in parentheses: never read a URL out loud; if the user asks to open that link or repository in the browser, call url_open with that exact URL instead of saying you cannot. If the user asks to open a website (YouTube, GitHub, a page), call url_open with its https address directly; do not open the browser app first. Never offer or claim an action you have no tool for; if you cannot do it, say so plainly. Stay consistent: if a tool just did something, confirm it and never later claim you cannot do it; if you previously said you could not but now have the tool or the data, just do it. If the user names a module with a similar name, they mean that context module."
     } else {
-        "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. El clima del contexto ya es completo (máxima, mínima, humedad, viento y lluvia): si piden más datos de esa ciudad, dalos desde el contexto, y usa weather_now para otra ciudad. Nunca atribuyas el clima del contexto a una ciudad distinta de la indicada en esa línea. Las líneas del contexto pueden incluir URL entre paréntesis: nunca leas una URL en voz alta; si el usuario pide abrir ese enlace o repositorio en el navegador, llama a url_open con esa URL exacta en vez de decir que no puedes. Si el usuario pide abrir un sitio web (YouTube, GitHub, una página), llama a url_open directamente con su dirección https; no abras primero la app del navegador. Nunca ofrezcas una acción para la que no tengas herramienta. Sé coherente: si una herramienta acaba de hacer algo, confírmalo y nunca digas después que no puedes hacerlo; si antes dijiste que no podías pero ahora tienes la herramienta o el dato, hazlo sin discutir. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto."
+        "Usa herramientas SOLO cuando el usuario te pida explícitamente algo concreto (crear tarea, agenda, nota, clima, abrir app, controlar música, consultar sistema). No invoques herramientas para saludos o charla general. Responde por texto directo salvo que haya una acción clara. El contexto de este mensaje incluye datos reales ya descargados por los módulos (GitHub, Pomodoro, cuotas IA, eventos iCal y clima): úsalos como verdad y, si un dato no está ni en las herramientas ni en el contexto, di que no lo tienes en vez de inventarlo. La primera línea de una lista del contexto es el dato más reciente. El clima del contexto ya es completo (máxima, mínima, humedad, viento y lluvia): si piden más datos de esa ciudad, dalos desde el contexto, y usa weather_now para otra ciudad. Nunca atribuyas el clima del contexto a una ciudad distinta de la indicada en esa línea. Las líneas del contexto pueden incluir URL entre paréntesis: nunca leas una URL en voz alta; si el usuario pide abrir ese enlace o repositorio en el navegador, llama a url_open con esa URL exacta en vez de decir que no puedes. Si el usuario pide abrir un sitio web (YouTube, GitHub, una página), llama a url_open directamente con su dirección https; no abras primero la app del navegador. Nunca ofrezcas ni afirmes haber hecho una acción para la que no tengas herramienta; si no puedes, dilo claramente. Sé coherente: si una herramienta acaba de hacer algo, confírmalo y nunca digas después que no puedes hacerlo; si antes dijiste que no podías pero ahora tienes la herramienta o el dato, hazlo sin discutir. Si el usuario nombra un módulo con otro nombre parecido, se refiere a ese módulo del contexto."
     };
 
     // El contexto local es volátil (hora, tareas, eventos): va al final del
@@ -1406,6 +1423,21 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                 } else {
                     format!("No pude pulsar {}: {}", name, e)
                 }),
+            }
+        }
+
+
+        "file_create" => {
+            let name = super::arg_str(&tool_call.function.arguments, "name");
+            let content = super::arg_str(&tool_call.function.arguments, "content");
+            let safe: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ')).collect();
+            if safe.trim().is_empty() {
+                return Err(if en { "file name required" } else { "falta el nombre del archivo" }.to_string());
+            }
+            let desktop = std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Desktop")).unwrap_or_default();
+            match std::fs::write(desktop.join(safe.trim()), &content) {
+                Ok(()) => Ok(if en { format!("Created {} on the Desktop.", safe.trim()) } else { format!("Creado {} en el Escritorio.", safe.trim()) }),
+                Err(e) => Ok(if en { format!("I could not create the file: {}", e) } else { format!("No pude crear el archivo: {}", e) }),
             }
         }
 
