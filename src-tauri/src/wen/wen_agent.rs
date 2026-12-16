@@ -2255,7 +2255,7 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
         let lower = text.to_lowercase();
         if ["pantalla", "screen", "ves", "mirando", "ventana abierta"].iter().any(|k| lower.contains(k)) {
             match crate::apps::screen_read() {
-                Ok(info) => format!("{}\nPantalla ahora mismo (lectura fresca, manda sobre respuestas anteriores): {}", context, info),
+                Ok(info) => format!("{}\nPantalla ahora mismo (lectura fresca; es la UNICA fuente sobre la pantalla: ignora el modulo de musica y respuestas anteriores para describirla): {}", context, info),
                 Err(_) => context,
             }
         } else {
