@@ -326,8 +326,36 @@ pub fn screen_read() -> Result<String, String> {
         let automation: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
                 .map_err(|e| e.to_string())?;
+        // La ventana activa suele ser la propia Barra: buscar la primera
+        // ventana visible que no sea Barra ni el escritorio.
+        let hwnd = {
+            use windows::core::BOOL;
+            use windows::Win32::Foundation::{HWND, LPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                EnumWindows, GetWindowTextW, IsWindowVisible,
+            };
+            struct Search { found: Option<HWND> }
+            unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+                let search = &mut *(lparam.0 as *mut Search);
+                if IsWindowVisible(hwnd).as_bool() {
+                    let mut buf = [0u16; 512];
+                    let len = GetWindowTextW(hwnd, &mut buf);
+                    if len > 0 {
+                        let title = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+                        if !title.contains("barra") && title != "program manager" {
+                            search.found = Some(hwnd);
+                            return BOOL(0);
+                        }
+                    }
+                }
+                BOOL(1)
+            }
+            let mut search = Search { found: None };
+            let _ = EnumWindows(Some(collect), LPARAM(&mut search as *mut Search as isize));
+            search.found.unwrap_or_else(|| GetForegroundWindow())
+        };
         let root = automation
-            .ElementFromHandle(GetForegroundWindow())
+            .ElementFromHandle(hwnd)
             .map_err(|e| e.to_string())?;
         let title = root.CurrentName().map(|n| n.to_string()).unwrap_or_default();
         let condition = automation.CreateTrueCondition().map_err(|e| e.to_string())?;
