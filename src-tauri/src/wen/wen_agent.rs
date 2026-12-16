@@ -538,6 +538,12 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
                 }
             }
         }),
+
+        serde_json::json!({"type":"function","function":{"name":"ui_type","description":"Escribe texto en la ventana activa, como si lo tecleara el usuario.","parameters":{"type":"object","required":["text"],"properties":{"text":{"type":"string","description":"Texto a escribir"}}}}}),
+        serde_json::json!({"type":"function","function":{"name":"ui_key","description":"Pulsa una tecla o combinacion en la ventana activa: enter, esc, tab, ctrl+s, ctrl+c, alt+f4.","parameters":{"type":"object","required":["key"],"properties":{"key":{"type":"string","description":"Tecla o combinacion"}}}}}),
+        serde_json::json!({"type":"function","function":{"name":"window_focus","description":"Trae al frente una ventana abierta buscandola por su titulo.","parameters":{"type":"object","required":["title"],"properties":{"title":{"type":"string","description":"Parte del titulo de la ventana"}}}}}),
+        serde_json::json!({"type":"function","function":{"name":"file_list","description":"Lista los archivos del Escritorio del usuario.","parameters":{"type":"object","required":[],"properties":{}}}}),
+        serde_json::json!({"type":"function","function":{"name":"file_read","description":"Lee el contenido de un archivo de texto del Escritorio.","parameters":{"type":"object","required":["name"],"properties":{"name":{"type":"string","description":"Nombre del archivo"}}}}}),
         // media_control
         serde_json::json!({
             "type": "function",
@@ -783,9 +789,9 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
                 "abre", "abrir", "lanza", "ejecuta", "música", "musica", "canción",
                 "cancion", "reproduce", "pausa", "volumen", "open", "launch", "music",
                 "song", "pause", "navegador", "browser", "enlace", "link",
-                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file",
+                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file", "escribe", "teclea", "ventana", "window", "lista", "lee", "leer",
             ],
-            &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open", "file_modify", "file_delete"],
+            &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open", "file_modify", "file_delete", "ui_type", "ui_key", "window_focus", "file_list", "file_read"],
         ),
         (
             &[
@@ -1545,6 +1551,48 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                     Ok(()) => Ok(if en { format!("Deleted {}.", safe.trim()) } else { format!("Eliminado {}.", safe.trim()) }),
                     Err(e) => Ok(format!("{}", e)),
                 }
+            }
+        }
+
+
+        "ui_type" => {
+            let text = super::arg_str(&tool_call.function.arguments, "text");
+            match crate::apps::ui_type_text(&text) {
+                Ok(()) => Ok(if en { "Typed.".into() } else { "Escrito.".into() }),
+                Err(e) => Ok(e),
+            }
+        }
+        "ui_key" => {
+            let key = super::arg_str(&tool_call.function.arguments, "key");
+            match crate::apps::ui_press_key(&key) {
+                Ok(()) => Ok(if en { format!("Pressed {}.", key) } else { format!("Pulsado {}.", key) }),
+                Err(e) => Ok(e),
+            }
+        }
+        "window_focus" => {
+            let title = super::arg_str(&tool_call.function.arguments, "title");
+            match crate::apps::window_focus_by_title(&title) {
+                Ok(t) => Ok(if en { format!("Brought {} to the front.", t) } else { format!("Traida al frente: {}.", t) }),
+                Err(e) => Ok(e),
+            }
+        }
+        "file_list" => {
+            let desktop = std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Desktop")).unwrap_or_default();
+            match std::fs::read_dir(&desktop) {
+                Ok(entries) => {
+                    let names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+                    Ok(if en { format!("Desktop files: {}", names.join(", ")) } else { format!("Archivos del Escritorio: {}", names.join(", ")) })
+                }
+                Err(e) => Ok(format!("{}", e)),
+            }
+        }
+        "file_read" => {
+            let name = super::arg_str(&tool_call.function.arguments, "name");
+            let safe: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ')).collect();
+            let desktop = std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Desktop")).unwrap_or_default();
+            match std::fs::read_to_string(desktop.join(safe.trim())) {
+                Ok(content) => Ok(content.chars().take(2000).collect()),
+                Err(_) => Ok(if en { format!("I cannot read {} on the Desktop.", safe.trim()) } else { format!("No puedo leer {} en el Escritorio.", safe.trim()) }),
             }
         }
 

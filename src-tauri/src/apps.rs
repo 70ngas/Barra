@@ -171,3 +171,139 @@ pub fn ui_click_by_name(target: &str) -> Result<String, String> {
         Err(format!("no encontre ningun control llamado «{}» en la ventana activa", target))
     }
 }
+
+/// Escribe texto en la ventana activa (SendInput Unicode).
+pub fn ui_type_text(text: &str) -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+        VIRTUAL_KEY,
+    };
+    let mut inputs: Vec<INPUT> = Vec::new();
+    for unit in text.encode_utf16() {
+        for up in [false, true] {
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(0),
+                        wScan: unit,
+                        dwFlags: if up {
+                            KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+                        } else {
+                            KEYEVENTF_UNICODE
+                        },
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            });
+        }
+    }
+    unsafe {
+        let sent = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        if sent as usize == inputs.len() {
+            Ok(())
+        } else {
+            Err("no se pudo escribir".into())
+        }
+    }
+}
+
+/// Pulsa una tecla o combinacion simple: enter, esc, tab, ctrl+s, alt+f4...
+pub fn ui_press_key(combo: &str) -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+        VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F4, VK_HOME, VK_LEFT, VK_MENU,
+        VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    };
+    let mut keys: Vec<VIRTUAL_KEY> = Vec::new();
+    for part in combo.to_lowercase().split('+') {
+        let vk = match part.trim() {
+            "ctrl" | "control" => VK_CONTROL,
+            "alt" => VK_MENU,
+            "shift" => VK_SHIFT,
+            "enter" | "intro" => VK_RETURN,
+            "esc" | "escape" => VK_ESCAPE,
+            "tab" | "tabulador" => VK_TAB,
+            "space" | "espacio" => VK_SPACE,
+            "delete" | "supr" => VK_DELETE,
+            "home" | "inicio" => VK_HOME,
+            "end" | "fin" => VK_END,
+            "up" | "arriba" => VK_UP,
+            "down" | "abajo" => VK_DOWN,
+            "left" | "izquierda" => VK_LEFT,
+            "right" | "derecha" => VK_RIGHT,
+            "f4" => VK_F4,
+            s if s.len() == 1 => {
+                let c = s.chars().next().unwrap().to_ascii_uppercase();
+                VIRTUAL_KEY(c as u16)
+            }
+            other => return Err(format!("tecla no soportada: {}", other)),
+        };
+        keys.push(vk);
+    }
+    let mut inputs: Vec<INPUT> = Vec::new();
+    for vk in &keys {
+        inputs.push(INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: *vk, wScan: 0, dwFlags: Default::default(), time: 0, dwExtraInfo: 0 },
+            },
+        });
+    }
+    for vk in keys.iter().rev() {
+        inputs.push(INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: *vk, wScan: 0, dwFlags: KEYEVENTF_KEYUP, time: 0, dwExtraInfo: 0 },
+            },
+        });
+    }
+    unsafe {
+        let sent = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        if sent as usize == inputs.len() {
+            Ok(())
+        } else {
+            Err("no se pudo pulsar".into())
+        }
+    }
+}
+
+/// Trae al frente la ventana cuyo titulo contenga el texto.
+pub fn window_focus_by_title(target: &str) -> Result<String, String> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, IsWindowVisible, SetForegroundWindow,
+    };
+    struct Search {
+        target: String,
+        found: Option<(HWND, String)>,
+    }
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let search = &mut *(lparam.0 as *mut Search);
+        if IsWindowVisible(hwnd).as_bool() {
+            let mut buf = [0u16; 512];
+            let len = GetWindowTextW(hwnd, &mut buf);
+            if len > 0 {
+                let title = String::from_utf16_lossy(&buf[..len as usize]);
+                if title.to_lowercase().contains(&search.target) {
+                    search.found = Some((hwnd, title));
+                    return BOOL(0);
+                }
+            }
+        }
+        BOOL(1)
+    }
+    let mut search = Search { target: target.trim().to_lowercase(), found: None };
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut search as *mut Search as isize));
+        match search.found {
+            Some((hwnd, title)) => {
+                let _ = SetForegroundWindow(hwnd);
+                Ok(title)
+            }
+            None => Err(format!("no encontre ninguna ventana con «{}»", target)),
+        }
+    }
+}
