@@ -453,6 +453,25 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
                 }
             }
         }),
+
+        // ui_click
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "ui_click",
+                "description": "Pulsa un boton o control de la ventana activa buscandolo por su nombre visible. Usala cuando el usuario pida pulsar, hacer clic o tocar algo en pantalla.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "Nombre visible del boton o control a pulsar"
+                        }
+                    }
+                }
+            }
+        }),
         // media_control
         serde_json::json!({
             "type": "function",
@@ -698,9 +717,9 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
                 "abre", "abrir", "lanza", "ejecuta", "música", "musica", "canción",
                 "cancion", "reproduce", "pausa", "volumen", "open", "launch", "music",
                 "song", "pause", "navegador", "browser", "enlace", "link",
-                "repositorio", "repository", "github",
+                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button",
             ],
-            &["app_open", "url_open", "media_control"],
+            &["app_open", "url_open", "media_control", "ui_click"],
         ),
         (
             &[
@@ -1368,6 +1387,26 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                 return Err(if en { "invalid url" } else { "url no válida" }.to_string());
             }
             Ok(if en { format!("Opening {} in the browser.", url) } else { format!("Abriendo {} en el navegador.", url) })
+        }
+
+
+        "ui_click" => {
+            let name = super::arg_str(&tool_call.function.arguments, "name");
+            if name.is_empty() {
+                return Err(if en { "control name required" } else { "falta el nombre del control" }.to_string());
+            }
+            match crate::apps::ui_click_by_name(&name) {
+                Ok(clicked) => Ok(if en {
+                    format!("Clicked {}.", clicked)
+                } else {
+                    format!("Pulsado {}.", clicked)
+                }),
+                Err(e) => Ok(if en {
+                    format!("I could not click {}: {}", name, e)
+                } else {
+                    format!("No pude pulsar {}: {}", name, e)
+                }),
+            }
         }
 
         "media_control" => {

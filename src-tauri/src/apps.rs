@@ -104,3 +104,70 @@ pub fn open_url(url: String) -> Result<(), String> {
         Err("Solo disponible en Windows".to_string())
     }
 }
+
+/// Busca un control por nombre en la ventana activa (accesibilidad de
+/// Windows) y lo invoca. Sin captura de pantalla ni modelo de vision:
+/// ligero y local. Devuelve el nombre exacto del control pulsado.
+pub fn ui_click_by_name(target: &str) -> Result<String, String> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, TreeScope_Descendants,
+        UIA_InvokePatternId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    let target_norm = target.trim().to_lowercase();
+    if target_norm.is_empty() {
+        return Err("falta el nombre del control".into());
+    }
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                .map_err(|e| e.to_string())?;
+        let hwnd = GetForegroundWindow();
+        let root = automation
+            .ElementFromHandle(hwnd)
+            .map_err(|e| e.to_string())?;
+        let condition = automation
+            .CreateTrueCondition()
+            .map_err(|e| e.to_string())?;
+        let elements = root
+            .FindAll(TreeScope_Descendants, &condition)
+            .map_err(|e| e.to_string())?;
+        let count = elements.Length().map_err(|e| e.to_string())?;
+        let mut partial: Option<(String, windows::Win32::UI::Accessibility::IUIAutomationElement)> =
+            None;
+        for i in 0..count.min(2000) {
+            let el = match elements.GetElement(i) {
+                Ok(el) => el,
+                Err(_) => continue,
+            };
+            let name = el.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+            let name_norm = name.trim().to_lowercase();
+            if name_norm.is_empty() {
+                continue;
+            }
+            if name_norm == target_norm {
+                let pattern: IUIAutomationInvokePattern = el
+                    .GetCurrentPatternAs(UIA_InvokePatternId)
+                    .map_err(|_| format!("«{}» no se puede pulsar", name))?;
+                pattern.Invoke().map_err(|e| e.to_string())?;
+                return Ok(name);
+            }
+            if partial.is_none() && name_norm.contains(&target_norm) {
+                partial = Some((name, el));
+            }
+        }
+        if let Some((name, el)) = partial {
+            let pattern: IUIAutomationInvokePattern = el
+                .GetCurrentPatternAs(UIA_InvokePatternId)
+                .map_err(|_| format!("«{}» no se puede pulsar", name))?;
+            pattern.Invoke().map_err(|e| e.to_string())?;
+            return Ok(name);
+        }
+        Err(format!("no encontre ningun control llamado «{}» en la ventana activa", target))
+    }
+}
