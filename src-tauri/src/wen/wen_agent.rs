@@ -791,7 +791,7 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
                 "abre", "abrir", "lanza", "ejecuta", "música", "musica", "canción",
                 "cancion", "reproduce", "pausa", "volumen", "open", "launch", "music",
                 "song", "pause", "navegador", "browser", "enlace", "link",
-                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file", "escribe", "teclea", "ventana", "window", "lista", "lee", "leer", "pantalla", "screen", "ves", "mirando",
+                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file", "escribe", "teclea", "ventana", "window", "lista", "lee", "leer", "pantalla", "screen", "ves", "mirando", "ábrelo", "abrelo", "bórralo", "borralo", "léelo", "leelo", "púlsalo", "pulsalo", "presiona", "trae", "frente", "añade", "agrega", "escríbelo", "elimínalo", "modifícalo", "créalo",
             ],
             &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open", "file_modify", "file_delete", "ui_type", "ui_key", "window_focus", "file_list", "file_read", "screen_read"],
         ),

@@ -147,7 +147,10 @@ pub fn ui_click_by_name(target: &str) -> Result<String, String> {
             };
             let name = el.CurrentName().map(|n| n.to_string()).unwrap_or_default();
             let name_norm = name.trim().to_lowercase();
-            if name_norm.is_empty() {
+            if name_norm.is_empty()
+                || el.CurrentIsOffscreen().map(|b| b.as_bool()).unwrap_or(false)
+                || !el.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(true)
+            {
                 continue;
             }
             if name_norm == target_norm {
