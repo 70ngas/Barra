@@ -2248,6 +2248,20 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
         "" => context,
         extra => format!("{}\n{}", context, extra),
     };
+    // Si pregunta por la pantalla, leerla AHORA y meterla en el contexto:
+    // el modelo tendia a repetir la respuesta anterior sin llamar a la
+    // herramienta. La lectura fresca manda sobre el historial.
+    let context = {
+        let lower = text.to_lowercase();
+        if ["pantalla", "screen", "ves", "mirando", "ventana abierta"].iter().any(|k| lower.contains(k)) {
+            match crate::apps::screen_read() {
+                Ok(info) => format!("{}\nPantalla ahora mismo (lectura fresca, manda sobre respuestas anteriores): {}", context, info),
+                Err(_) => context,
+            }
+        } else {
+            context
+        }
+    };
 
     // El contexto va en el prompt de sistema, no pegado al mensaje del
     // usuario: un modelo pequeño lo obedece mucho mejor ahí (al final del
