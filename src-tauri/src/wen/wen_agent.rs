@@ -544,6 +544,8 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
         serde_json::json!({"type":"function","function":{"name":"window_focus","description":"Trae al frente una ventana abierta buscandola por su titulo.","parameters":{"type":"object","required":["title"],"properties":{"title":{"type":"string","description":"Parte del titulo de la ventana"}}}}}),
         serde_json::json!({"type":"function","function":{"name":"file_list","description":"Lista los archivos del Escritorio del usuario.","parameters":{"type":"object","required":[],"properties":{}}}}),
         serde_json::json!({"type":"function","function":{"name":"file_read","description":"Lee el contenido de un archivo de texto del Escritorio.","parameters":{"type":"object","required":["name"],"properties":{"name":{"type":"string","description":"Nombre del archivo"}}}}}),
+
+        serde_json::json!({"type":"function","function":{"name":"screen_read","description":"Lee la ventana activa: su titulo y los nombres de los controles visibles. Usala cuando el usuario pregunte que hay en pantalla o que ventana esta abierta.","parameters":{"type":"object","required":[],"properties":{}}}}),
         // media_control
         serde_json::json!({
             "type": "function",
@@ -789,9 +791,9 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
                 "abre", "abrir", "lanza", "ejecuta", "música", "musica", "canción",
                 "cancion", "reproduce", "pausa", "volumen", "open", "launch", "music",
                 "song", "pause", "navegador", "browser", "enlace", "link",
-                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file", "escribe", "teclea", "ventana", "window", "lista", "lee", "leer",
+                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file", "escribe", "teclea", "ventana", "window", "lista", "lee", "leer", "pantalla", "screen", "ves", "mirando",
             ],
-            &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open", "file_modify", "file_delete", "ui_type", "ui_key", "window_focus", "file_list", "file_read"],
+            &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open", "file_modify", "file_delete", "ui_type", "ui_key", "window_focus", "file_list", "file_read", "screen_read"],
         ),
         (
             &[
@@ -1593,6 +1595,14 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
             match std::fs::read_to_string(desktop.join(safe.trim())) {
                 Ok(content) => Ok(content.chars().take(2000).collect()),
                 Err(_) => Ok(if en { format!("I cannot read {} on the Desktop.", safe.trim()) } else { format!("No puedo leer {} en el Escritorio.", safe.trim()) }),
+            }
+        }
+
+
+        "screen_read" => {
+            match crate::apps::screen_read() {
+                Ok(info) => Ok(info),
+                Err(e) => Ok(e),
             }
         }
 

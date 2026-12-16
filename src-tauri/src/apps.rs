@@ -307,3 +307,44 @@ pub fn window_focus_by_title(target: &str) -> Result<String, String> {
         }
     }
 }
+
+/// Lee la ventana activa: titulo y nombres de controles visibles.
+/// Es la "vista" ligera de Wen, sin captura de pantalla.
+pub fn screen_read() -> Result<String, String> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, TreeScope_Descendants,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                .map_err(|e| e.to_string())?;
+        let root = automation
+            .ElementFromHandle(GetForegroundWindow())
+            .map_err(|e| e.to_string())?;
+        let title = root.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+        let condition = automation.CreateTrueCondition().map_err(|e| e.to_string())?;
+        let elements = root
+            .FindAll(TreeScope_Descendants, &condition)
+            .map_err(|e| e.to_string())?;
+        let count = elements.Length().map_err(|e| e.to_string())?;
+        let mut names: Vec<String> = Vec::new();
+        for i in 0..count.min(2000) {
+            if let Ok(el) = elements.GetElement(i) {
+                let name = el.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+                let name = name.trim().to_string();
+                if !name.is_empty() && name.len() <= 80 && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            if names.len() >= 60 {
+                break;
+            }
+        }
+        Ok(format!("Ventana activa: {}. Controles visibles: {}", title, names.join(" | ")))
+    }
+}
