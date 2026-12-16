@@ -505,6 +505,39 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
                 }
             }
         }),
+
+        // file_modify
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "file_modify",
+                "description": "Modifica un archivo de texto del Escritorio: anade texto al final o reemplaza todo el contenido.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["name", "content"],
+                    "properties": {
+                        "name": {"type": "string", "description": "Nombre del archivo en el Escritorio"},
+                        "content": {"type": "string", "description": "Texto a anadir o nuevo contenido completo"},
+                        "mode": {"type": "string", "enum": ["append", "replace"], "description": "append anade al final; replace reemplaza todo"}
+                    }
+                }
+            }
+        }),
+        // file_delete
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "file_delete",
+                "description": "Elimina un archivo del Escritorio. Solo cuando el usuario lo pida explicitamente.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {
+                        "name": {"type": "string", "description": "Nombre del archivo en el Escritorio"}
+                    }
+                }
+            }
+        }),
         // media_control
         serde_json::json!({
             "type": "function",
@@ -752,7 +785,7 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
                 "song", "pause", "navegador", "browser", "enlace", "link",
                 "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file",
             ],
-            &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open"],
+            &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open", "file_modify", "file_delete"],
         ),
         (
             &[
@@ -1470,6 +1503,48 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
                 cmd.args(["/C", "start", "", &path.to_string_lossy()]);
                 crate::quiet::hidden(&mut cmd).spawn().map_err(|e| e.to_string())?;
                 Ok(if en { format!("Opening {}.", safe.trim()) } else { format!("Abriendo {}.", safe.trim()) })
+            }
+        }
+
+
+        "file_modify" => {
+            let name = super::arg_str(&tool_call.function.arguments, "name");
+            let content = super::arg_str(&tool_call.function.arguments, "content");
+            let mode = super::arg_str(&tool_call.function.arguments, "mode");
+            let safe: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ')).collect();
+            let desktop = std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Desktop")).unwrap_or_default();
+            let path = desktop.join(safe.trim());
+            if !path.exists() {
+                Ok(if en { format!("I cannot find {} on the Desktop.", safe.trim()) } else { format!("No encuentro {} en el Escritorio.", safe.trim()) })
+            } else if mode == "replace" {
+                match std::fs::write(&path, &content) {
+                    Ok(()) => Ok(if en { format!("Updated {}.", safe.trim()) } else { format!("Modificado {}.", safe.trim()) }),
+                    Err(e) => Ok(format!("{}", e)),
+                }
+            } else {
+                use std::io::Write;
+                match std::fs::OpenOptions::new().append(true).open(&path) {
+                    Ok(mut f) => {
+                        let _ = writeln!(f, "{}", content);
+                        Ok(if en { format!("Added to {}.", safe.trim()) } else { format!("Anadido a {}.", safe.trim()) })
+                    }
+                    Err(e) => Ok(format!("{}", e)),
+                }
+            }
+        }
+
+        "file_delete" => {
+            let name = super::arg_str(&tool_call.function.arguments, "name");
+            let safe: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ')).collect();
+            let desktop = std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Desktop")).unwrap_or_default();
+            let path = desktop.join(safe.trim());
+            if !path.exists() {
+                Ok(if en { format!("I cannot find {} on the Desktop.", safe.trim()) } else { format!("No encuentro {} en el Escritorio.", safe.trim()) })
+            } else {
+                match std::fs::remove_file(&path) {
+                    Ok(()) => Ok(if en { format!("Deleted {}.", safe.trim()) } else { format!("Eliminado {}.", safe.trim()) }),
+                    Err(e) => Ok(format!("{}", e)),
+                }
             }
         }
 
