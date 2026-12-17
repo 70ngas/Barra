@@ -1210,7 +1210,8 @@ export default function App() {
             result = await invoke('transcribe_local', {
               pcmB64: pcmToBase64(audio),
               modelId: installedWhisper.id,
-              lang: sttLang
+              lang: sttLang,
+              keepLoaded: true
             });
           }
           // Si la interrumpieron mientras transcribía, este resultado ya no vale.
@@ -1288,7 +1289,10 @@ export default function App() {
     // Mientras suena su voz la burbuja no se cierra, aunque el estado
     // vuelva a reposo antes de tiempo.
     if (wenState !== 'reposo' || speaking) { setBubbleVisible(true); return; }
-    if (!bubbleVisible) return;
+    if (!bubbleVisible) {
+      invoke('unload_whisper_model').catch(() => {});
+      return;
+    }
     const timer = setTimeout(() => setBubbleVisible(false), 800);
     return () => clearTimeout(timer);
   }, [wenState, bubbleVisible, speaking]);
@@ -1407,7 +1411,7 @@ export default function App() {
 
         <div className="dock-anchor">
           {(bubbleVisible || wenState !== 'reposo' || speaking) && (
-            <div className={'speaking-bubble' + (wenState === 'error' ? ' has-error' : '')}
+            <div className={`speaking-bubble is-${wenState}` + (wenState === 'error' ? ' has-error' : '')}
               role="status" aria-live="polite">
               <WenAvatar size={72} estado={wenState} lang={lang} />
               {wenState === 'error' && wenFrase ? (

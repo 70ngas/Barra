@@ -27,6 +27,7 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["n
 whisper-rs = "0.16"
 tauri-plugin-process = "2"
 urlencoding = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 # Nota: ONNX Runtime 2.0.0-rc.15 es experimental
 # Para embeddings semánticos reales, se recomienda instalar manualmente

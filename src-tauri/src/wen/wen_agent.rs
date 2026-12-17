@@ -583,6 +583,35 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
                 }
             }
         }),
+        // screen_see
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "screen_see",
+                "description": "Captura la pantalla actual del usuario y devuelve sus dimensiones y la imagen en base64.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {}
+                }
+            }
+        }),
+        // screen_guide
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "screen_guide",
+                "description": "Muestra un anillo visual en pantalla en las coordenadas (x, y) durante 4 segundos para guiar al usuario.",
+                "parameters": {
+                    "type": "object",
+                    "required": ["x", "y"],
+                    "properties": {
+                        "x": { "type": "integer", "description": "Coordenada X en pantalla" },
+                        "y": { "type": "integer", "description": "Coordenada Y en pantalla" },
+                        "label": { "type": "string", "description": "Etiqueta corta opcional" }
+                    }
+                }
+            }
+        }),
         // system_stats
         serde_json::json!({
             "type": "function",
@@ -789,11 +818,11 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
         (
             &[
                 "abre", "abrir", "lanza", "ejecuta", "música", "musica", "canción",
-                "cancion", "reproduce", "pausa", "volumen", "open", "launch", "music",
+                "cancion", "reproduc", "pausa", "volumen", "open", "launch", "music",
                 "song", "pause", "navegador", "browser", "enlace", "link",
-                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file", "escribe", "teclea", "ventana", "window", "lista", "lee", "leer", "pantalla", "screen", "ves", "mirando", "ábrelo", "abrelo", "bórralo", "borralo", "léelo", "leelo", "púlsalo", "pulsalo", "presiona", "trae", "frente", "añade", "agrega", "escríbelo", "elimínalo", "modifícalo", "créalo",
+                "repositorio", "repository", "github", "pulsa", "pulsar", "clic", "click", "toca", "boton", "botón", "button", "archivo", "txt", "escritorio", "desktop", "file", "escribe", "teclea", "ventana", "window", "abierta", "minimizada", "lista", "lee", "leer", "pantalla", "screen", "ves", "mira", "mirando", "see", "guía", "guia", "señala", "ábrelo", "abrelo", "bórralo", "borralo", "léelo", "leelo", "púlsalo", "pulsalo", "presiona", "trae", "frente", "añade", "agrega", "escríbelo", "elimínalo", "modifícalo", "créalo",
             ],
-            &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open", "file_modify", "file_delete", "ui_type", "ui_key", "window_focus", "file_list", "file_read", "screen_read"],
+            &["app_open", "url_open", "media_control", "ui_click", "file_create", "file_open", "file_modify", "file_delete", "ui_type", "ui_key", "window_focus", "file_list", "file_read", "screen_read", "screen_see", "screen_guide"],
         ),
         (
             &[
@@ -857,10 +886,16 @@ fn select_tools(text: &str, all: &[serde_json::Value]) -> Vec<serde_json::Value>
     }
 
     if wanted.is_empty() {
-        // Charla general o saludo: sin herramientas. Mandarlas todas hacía
-        // que el modelo leyera ~20 definiciones en cada mensaje (~20 s de
-        // lectura de prompt en CPU para contestar «hola»).
-        return Vec::new();
+        const CHIT_CHAT: &[&str] = &[
+            "hola", "buenas", "buenos días", "buenos dias", "buenas tardes",
+            "buenas noches", "qué tal", "que tal", "gracias", "hi", "hello", "hey", "thanks",
+        ];
+        if lower.split_whitespace().count() <= 8 && CHIT_CHAT.iter().any(|g| lower.contains(g)) {
+            return Vec::new();
+        }
+        // Sin coincidencia clara (ej. repreguntas como «intenta de nuevo»):
+        // se envían todas las herramientas para que pueda actuar en vez de decir que no tiene acceso.
+        return all.to_vec();
     }
 
     let selected: Vec<serde_json::Value> = all
@@ -1643,6 +1678,36 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
             }
         }
 
+        "screen_see" => {
+            match crate::screen::capture_screen() {
+                Ok(cap) => Ok(serde_json::json!({
+                    "width": cap.width,
+                    "height": cap.height,
+                    "data_url": cap.data_url
+                }).to_string()),
+                Err(e) => Err(if en {
+                    format!("Error capturing screen: {}", e)
+                } else {
+                    format!("Error capturando pantalla: {}", e)
+                }),
+            }
+        }
+
+        "screen_guide" => {
+            let x = tool_call.function.arguments.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let y = tool_call.function.arguments.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let label = super::arg_str(&tool_call.function.arguments, "label");
+            let lbl = if label.is_empty() { None } else { Some(label) };
+            match crate::screen::show_screen_guide_global(x, y, lbl) {
+                Ok(()) => Ok(if en {
+                    format!("Showing visual guide at ({}, {}).", x, y)
+                } else {
+                    format!("Mostrando guía visual en ({}, {}).", x, y)
+                }),
+                Err(e) => Err(e),
+            }
+        }
+
         "system_stats" => {
             let s = crate::system_stats::get_system_stats();
             Ok(format!(
@@ -1813,6 +1878,10 @@ async fn call_api(
         "temperature": 0.3,
         "max_tokens": 400,
     });
+
+    if cfg.base_url.contains("localhost") || cfg.base_url.contains("127.0.0.1") {
+        body["think"] = serde_json::json!(false);
+    }
 
     // Las herramientas se envían también a proveedores locales (Ollama).
     if use_tools {
@@ -2357,23 +2426,45 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
                     },
                 };
 
+                let dup_url = name == "url_open" && actions.iter().any(|a| {
+                    a.name == "url_open" && a.args.get("url") == tool_call.function.arguments.get("url")
+                });
+
                 tool_names.push(name.clone());
                 actions.push(WenAction {
                     name: name.clone(),
                     args: tool_call.function.arguments.clone()
                 });
 
-                let result = match super::execute_tool(&tool_call, lang).await {
-                    Ok(r) => r,
-                    Err(e) => format!("Error executing {}: {}", name, e),
+                let result = if dup_url {
+                    "URL ya abierta en este turno.".to_string()
+                } else {
+                    match super::execute_tool(&tool_call, lang).await {
+                        Ok(r) => r,
+                        Err(e) => format!("Error executing {}: {}", name, e),
+                    }
                 };
+
+                let mut tool_content = result;
+                if name == "screen_see" {
+                    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&tool_content) {
+                        if let Some(url) = parsed.get("data_url").and_then(|v| v.as_str()) {
+                            let w = parsed.get("width").and_then(|v| v.as_i64()).unwrap_or(0);
+                            let h = parsed.get("height").and_then(|v| v.as_i64()).unwrap_or(0);
+                            tool_content = format!(
+                                "SCREEN_IMAGE_ATTACHED:{}x{}|{}",
+                                w, h, url
+                            );
+                        }
+                    }
+                }
 
                 results.push(serde_json::json!({
                     "tool_call_id": call_id,
                     "role": "tool",
                     "name": name,
                     "tool_name": name,
-                    "content": result
+                    "content": tool_content
                 }));
             }
 
@@ -2397,7 +2488,30 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
                     || c.contains("ningún evento")
                     || c.contains("ningun evento")
             });
+            let mut screen_images: Vec<String> = Vec::new();
+            for r in &mut results {
+                if let Some(c) = r.get("content").and_then(|v| v.as_str()).map(|s| s.to_string()) {
+                    if let Some(rest) = c.strip_prefix("SCREEN_IMAGE_ATTACHED:") {
+                        if let Some((dims, url)) = rest.split_once('|') {
+                            screen_images.push(url.to_string());
+                            r["content"] = serde_json::Value::String(format!(
+                                "Captura de pantalla tomada ({}). Analiza la imagen adjunta.",
+                                dims
+                            ));
+                        }
+                    }
+                }
+            }
             messages.extend(results);
+            for url in screen_images {
+                messages.push(serde_json::json!({
+                    "role": "user",
+                    "content": [
+                        { "type": "text", "text": "Captura de pantalla actual:" },
+                        { "type": "image_url", "image_url": { "url": url } }
+                    ]
+                }));
+            }
             if topic_matched && not_found && !retried_with_all_tools {
                 retried_with_all_tools = true;
                 tools_schema = all_tools.clone();
