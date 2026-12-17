@@ -10,6 +10,7 @@ mod system_stats;
 mod tasks;
 mod voice;
 mod whisper_local;
+mod screen;
 mod wen;
 
 use serde::{Deserialize, Serialize};
@@ -535,6 +536,7 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            crate::screen::init_app_handle(app.handle().clone());
             use tauri::menu::{MenuBuilder, MenuItem, PredefinedMenuItem};
             use tauri::tray::{TrayIconBuilder, TrayIconEvent};
             use tauri::{Emitter, Manager};
@@ -617,6 +619,9 @@ pub fn run() {
             whisper_local::list_whisper_models,
             whisper_local::download_whisper_model,
             whisper_local::transcribe_local,
+            whisper_local::unload_whisper_model,
+            screen::capture_screen,
+            screen::show_screen_guide,
             wen::get_wen_name,
             wen::set_wen_name,
             whisper_local::delete_whisper_model,

@@ -149,9 +149,21 @@ fn clean_whisper_text(raw: &str) -> String {
     trimmed.to_string()
 }
 
+/// Libera el modelo Whisper de memoria y devuelve páginas a Windows.
+#[tauri::command]
+pub fn unload_whisper_model() {
+    clear_whisper_contexts();
+    trim_working_set();
+}
+
 /// Transcribe PCM f32 mono a 16 kHz con el modelo local.
 #[tauri::command]
-pub async fn transcribe_local(pcm_b64: String, model_id: String, lang: String) -> Result<String, String> {
+pub async fn transcribe_local(
+    pcm_b64: String,
+    model_id: String,
+    lang: String,
+    keep_loaded: Option<bool>,
+) -> Result<String, String> {
     eprintln!("[WHISPER DEBUG] transcribe_local called with model_id: {}", model_id);
     tauri::async_runtime::spawn_blocking(move || {
         use base64::Engine as _;
@@ -167,18 +179,99 @@ pub async fn transcribe_local(pcm_b64: String, model_id: String, lang: String) -
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
 
-        let text = transcribe_with_model(&model_id, &lang, &samples);
-        clear_whisper_contexts();
-        trim_working_set();
+        let trimmed = match trim_silence(&samples) {
+            Some(s) => s,
+            None => return Err("No se detectó voz en el audio".into()),
+        };
+        let processed = preprocess_audio(trimmed);
+
+        let keep = keep_loaded.unwrap_or(false);
+        let text = transcribe_with_model(&model_id, &lang, &processed, keep);
+        if !keep {
+            clear_whisper_contexts();
+            trim_working_set();
+        }
         text
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-fn transcribe_with_model(model_id: &str, lang: &str, samples: &[f32]) -> Result<String, String> {
+/// Recorta silencios inicial y final (16 kHz mono f32) usando energía RMS por tramas de 20 ms.
+/// Devuelve `None` si no se detecta voz suficiente, evitando cargar Whisper innecesariamente.
+fn trim_silence(samples: &[f32]) -> Option<&[f32]> {
+    const FRAME_LEN: usize = 320; // 20 ms a 16 kHz
+    const PAD_SAMPLES: usize = 2400; // 150 ms de margen antes y después
+    const RMS_THRESHOLD: f32 = 0.008;
+
+    if samples.len() < FRAME_LEN {
+        return None;
+    }
+
+    let mut first_voiced: Option<usize> = None;
+    let mut last_voiced: Option<usize> = None;
+
+    for (idx, frame) in samples.chunks_exact(FRAME_LEN).enumerate() {
+        let sum_sq: f32 = frame.iter().map(|s| s * s).sum();
+        let rms = (sum_sq / FRAME_LEN as f32).sqrt();
+        if rms >= RMS_THRESHOLD {
+            if first_voiced.is_none() {
+                first_voiced = Some(idx);
+            }
+            last_voiced = Some(idx);
+        }
+    }
+
+    let (first, last) = match (first_voiced, last_voiced) {
+        (Some(f), Some(l)) => (f, l),
+        _ => return None,
+    };
+
+    let start = (first * FRAME_LEN).saturating_sub(PAD_SAMPLES);
+    let end = ((last + 1) * FRAME_LEN + PAD_SAMPLES).min(samples.len());
+    if end <= start {
+        return None;
+    }
+    Some(&samples[start..end])
+}
+
+/// Aplica un filtro paso-alto (~80 Hz a 16 kHz) para eliminar zumbidos graves y offset DC,
+/// y normaliza picos bajos para mejorar la transcripción en micrófonos de portátil.
+fn preprocess_audio(samples: &[f32]) -> Vec<f32> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    const ALPHA: f32 = 0.969;
+    let mut out = Vec::with_capacity(samples.len());
+    let mut prev_x = samples[0];
+    let mut prev_y = 0.0f32;
+    let mut peak = 0.0f32;
+
+    for &x in samples {
+        let y = ALPHA * (prev_y + x - prev_x);
+        prev_x = x;
+        prev_y = y;
+        peak = peak.max(y.abs());
+        out.push(y);
+    }
+
+    if peak > 1e-4 && peak < 0.5 {
+        let gain = (0.85 / peak).min(10.0);
+        for s in &mut out {
+            *s = (*s * gain).clamp(-1.0, 1.0);
+        }
+    }
+    out
+}
+
+fn transcribe_with_model(
+    model_id: &str,
+    lang: &str,
+    samples: &[f32],
+    keep_loaded: bool,
+) -> Result<String, String> {
     let ctx = context(model_id)?;
-    let _unload = UnloadWhisperOnDrop;
+    let _unload = if keep_loaded { None } else { Some(UnloadWhisperOnDrop) };
     let guard = ctx.lock().map_err(|e| e.to_string())?;
     let mut state = guard.create_state().map_err(|e| e.to_string())?;
 
@@ -247,5 +340,39 @@ mod tests {
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
         assert_eq!(samples, vec![0.0, 0.5, -0.5]);
+    }
+
+    #[test]
+    fn trim_silence_rejects_empty_or_silent_audio() {
+        assert!(trim_silence(&[]).is_none());
+        let silence = vec![0.001f32; 16000];
+        assert!(trim_silence(&silence).is_none());
+    }
+
+    #[test]
+    fn trim_silence_keeps_voiced_segment_with_padding() {
+        let mut audio = vec![0.0f32; 16000]; // 1 s de silencio
+        // 0.2 s de voz en el centro (índices 8000..11200)
+        for s in &mut audio[8000..11200] {
+            *s = 0.05;
+        }
+        let trimmed = trim_silence(&audio).expect("debe detectar voz");
+        // Debe ser más corto que el original pero mayor que el segmento de voz puro
+        assert!(trimmed.len() < audio.len());
+        assert!(trimmed.len() >= 3200);
+    }
+
+    #[test]
+    fn preprocess_audio_removes_dc_and_normalizes_quiet_signal() {
+        // Señal con offset DC constante (0.3) + tono suave
+        let input: Vec<f32> = (0..1000)
+            .map(|i| 0.3 + 0.02 * ((i as f32) * 0.2).sin())
+            .collect();
+        let out = preprocess_audio(&input);
+        assert_eq!(out.len(), input.len());
+        let mean: f32 = out.iter().sum::<f32>() / out.len() as f32;
+        assert!(mean.abs() < 0.05);
+        let peak = out.iter().map(|s| s.abs()).fold(0.0f32, f32::max);
+        assert!(peak > 0.5 && peak <= 1.0);
     }
 }

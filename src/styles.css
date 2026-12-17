@@ -144,12 +144,44 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
+  padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--panel-bg);
-  box-shadow: var(--shadow-panel);
-  animation: bubble-in 0.18s ease-out;
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: var(--shadow-panel), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  animation: bubble-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.speaking-bubble::after {
+  content: '';
+  position: absolute;
+  left: 26px;
+  width: 10px;
+  height: 10px;
+  background: var(--panel-bg);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  transform: rotate(45deg);
+}
+.app[data-edge="bottom"] .speaking-bubble::after {
+  bottom: -6px;
+}
+.app[data-edge="top"] .speaking-bubble::after {
+  top: -6px;
+  transform: rotate(225deg);
+}
+.speaking-bubble.is-escuchando {
+  border-color: rgba(56, 189, 248, 0.5);
+  box-shadow: var(--shadow-panel), 0 0 16px rgba(56, 189, 248, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.speaking-bubble.is-pensando {
+  border-color: rgba(167, 139, 250, 0.5);
+  box-shadow: var(--shadow-panel), 0 0 16px rgba(167, 139, 250, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.speaking-bubble.is-hablando {
+  border-color: rgba(52, 211, 153, 0.48);
+  box-shadow: var(--shadow-panel), 0 0 16px rgba(52, 211, 153, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 .speaking-bubble.has-error { border-color: rgba(251, 191, 36, 0.55); }
 /* La frase de error la dice Wen aquí dentro, no en un toast del sistema */
@@ -164,7 +196,7 @@ body {
 .app[data-edge="bottom"] .speaking-bubble { bottom: calc(100% + 10px); }
 .app[data-edge="top"] .speaking-bubble { top: calc(100% + 10px); }
 @keyframes bubble-in {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(6px) scale(0.94); }
   to { opacity: 1; transform: none; }
 }
 
@@ -197,6 +229,31 @@ body {
 .wen-foto.activa { opacity: 1; }
 /* Fundidos rápidos donde manda el gesto: la boca al hablar y el parpadeo. */
 .wen-avatar.estado-hablando .wen-foto { transition-duration: 0.09s; }
+.wen-avatar:not(.mini).estado-escuchando .wen-foto {
+  transform-origin: 50% 80%;
+  animation: wen-listen-nod 2.4s ease-in-out infinite;
+}
+.wen-avatar:not(.mini).estado-pensando .wen-foto {
+  transform-origin: 50% 80%;
+  animation: wen-think-sway 3.2s ease-in-out infinite;
+}
+.wen-avatar:not(.mini).estado-hablando .wen-foto {
+  transform-origin: 50% 85%;
+  animation: wen-talk-move 1.1s ease-in-out infinite alternate;
+}
+@keyframes wen-listen-nod {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  45% { transform: rotate(-1.6deg) translateY(-1px) scale(1.015); }
+  70% { transform: rotate(0.8deg) translateY(0.5px); }
+}
+@keyframes wen-think-sway {
+  0%, 100% { transform: rotate(0deg) translateX(0); }
+  50% { transform: rotate(2.2deg) translateX(1.5px) translateY(-1px); }
+}
+@keyframes wen-talk-move {
+  0% { transform: rotate(-1deg) translateY(0) scale(1); }
+  100% { transform: rotate(1.2deg) translateY(-1.5px) scale(1.02); }
+}
 .wen-foto.foto-parpadeo { transition-duration: 0.06s; }
 /* Movimiento por estado, para que no sea una foto quieta:
    atenta e inclinada hacia ti al escuchar, con el cuerpo siguiendo el
