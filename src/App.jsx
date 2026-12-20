@@ -120,6 +120,7 @@ export default function App() {
   // para que no parpadee cuando pasa de hablar a escuchar o viceversa.
   const [bubbleVisible, setBubbleVisible] = useState(false);
   const [cardOpen, setCardOpen] = useState(false); // tarjeta abierta a mano: no se cierra sola
+  useEffect(() => { if (panel) setCardOpen(false); }, [panel]); // un panel cierra la tarjeta
   // Frase corta que Wen dice dentro de su burbuja cuando algo falla (paso 5 del doc).
   const [wenFrase, setWenFrase] = useState('');
   const voiceCaptureRef = useRef(null);
@@ -567,7 +568,7 @@ export default function App() {
       // La burbuja de Wen vive fuera del dock: la ventana debe crecer mientras exista,
       // si no, el sistema la recorta y solo se ve una franja del avatar.
       const burbuja = speaking || cardOpen || bubbleVisible || wenState !== 'reposo';
-      const height = panel ? 576 : picker ? 720 : settings ? 620 : hoverTip ? 150 : burbuja ? 560 : 96;
+      const height = panel ? 576 : picker ? 720 : settings ? 620 : burbuja ? 560 : hoverTip ? 150 : 96;
       const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
       const last = lastLayoutRef.current;
       if (last && last.width === width && last.height === height && last.x === x && last.y === y) return;
@@ -1384,7 +1385,7 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {hoverTip && (
+        {hoverTip && !cardOpen && (
           <motion.div className="assistant-tip" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
             {hoverTip}
           </motion.div>
@@ -1410,7 +1411,7 @@ export default function App() {
                   <Mic size={20} />
                 </button>
                 <button className="call-btn" onMouseDown={e => e.stopPropagation()}
-                  onClick={() => setPanel('asistente')}
+                  onClick={() => { setCardOpen(false); setPanel('asistente'); }}
                   title={tr('Escribir', 'Type')} aria-label={tr('Escribir', 'Type')}>
                   <Keyboard size={20} />
                 </button>
@@ -1492,8 +1493,8 @@ export default function App() {
                     moveWidget(dragId, target?.id || id, target?.after || false);
                   }}
                   onClick={() => setPanel(panel === id ? null : id)}
-                  onMouseEnter={() => { if (id === 'asistente') setHoverTip(greeting(nextEvent, tasks)); }}
-                  onMouseLeave={() => setHoverTip('')}
+                  
+                  
                 >
                   <span className="glyph">
                     <ModIcon size={16} />

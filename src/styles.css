@@ -2073,3 +2073,13 @@ a:focus-visible {
 .call-btn.active { background: rgba(56, 189, 248, 0.35); border-color: rgba(56, 189, 248, 0.7); }
 .call-btn.hangup { background: rgba(239, 68, 68, 0.85); border-color: rgba(239, 68, 68, 0.9); color: #fff; }
 .call-btn.hangup:hover { background: rgba(220, 38, 38, 0.95); }
+
+/* Wen viva en la tarjeta: respiracion y leve balanceo por estado,
+   sin clips de video (peso cero, pc modesto). */
+@keyframes wen-viva { 0%,100% { transform: scale(1) translateY(0); } 50% { transform: scale(1.015) translateY(-2px); } }
+@keyframes wen-asiente { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(0.6deg) translateY(1px); } }
+@keyframes wen-habla { 0%,100% { transform: scale(1); } 50% { transform: scale(1.02); } }
+.call-card .wen-avatar { animation: wen-viva 4s ease-in-out infinite; }
+.call-card.is-escuchando .wen-avatar { animation: wen-asiente 2.4s ease-in-out infinite; }
+.call-card.is-hablando .wen-avatar { animation: wen-habla 0.9s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .call-card .wen-avatar { animation: none; } }
