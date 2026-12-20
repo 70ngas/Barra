@@ -2075,7 +2075,7 @@ fn sanitize_answer(s: &str) -> String {
     // bloques <think>...</think> o canales harmony. Nunca debe leerse
     // en voz alta ni mostrarse; solo queda la respuesta final.
     let mut cleaned = s.to_string();
-    for (open, close) in [("<think>", "</think>"), ("<thinking>", "</thinking>")] {
+    for (open, close) in [("<think>", "</think>"), ("<thinking>", "</thinking>"), ("<reasoning>", "</reasoning>"), ("<analysis>", "</analysis>"), ("<reflection>", "</reflection>"), ("<scratchpad>", "</scratchpad>"), ("<cot>", "</cot>")] {
         while let Some(start) = cleaned.find(open) {
             match cleaned[start..].find(close) {
                 Some(end) => {
@@ -2577,13 +2577,9 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
         // Respuesta final
         let mut content = msg["content"].as_str().unwrap_or("").trim().to_string();
 
-        // Manejo de modelos de razonamiento - si el contenido está vacío y tiene reasoning, usar el reasoning
-        if content.is_empty() && !msg["reasoning"].is_null() {
-            content = msg["reasoning"].as_str().unwrap_or("").trim().to_string();
-        }
-        if content.is_empty() && !msg["reasoning_content"].is_null() {
-            content = msg["reasoning_content"].as_str().unwrap_or("").trim().to_string();
-        }
+        // El razonamiento (reasoning/reasoning_content) nunca es la
+        // respuesta: no se muestra ni se lee en voz alta en ningun modelo.
+        // Si el contenido viene vacio, se reintenta abajo.
 
         // Mensaje vacío de nuevo intento con más tokens
         if content.is_empty() {
