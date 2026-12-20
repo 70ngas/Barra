@@ -1990,3 +1990,12 @@ a:focus-visible {
 .call-card.is-escuchando .wen-avatar { animation: wen-asiente 2.4s ease-in-out infinite; }
 .call-card.is-hablando .wen-avatar { animation: wen-habla 0.9s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .call-card .wen-avatar { animation: none; } }
+
+/* Clips de Wen: fundido entre estados con leve desenfoque para que
+   la doble imagen no se vea como ruido visual. */
+.wen-avatar:not(.mini) .wen-clip {
+  transition: opacity 0.5s ease-in-out, filter 0.5s ease-in-out !important;
+  filter: blur(3px);
+  will-change: opacity, filter;
+}
+.wen-avatar:not(.mini) .wen-clip.activa { filter: blur(0); }

@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getMicLevel, getVoiceLevel } from '../utils/helpers.js';
 import { WEN_IMAGENES } from '../assets/wenImagenes.js';
+import clipReposo from '../assets/wen/wen-reposo.webm';
+import clipEscuchando from '../assets/wen/wen-escuchando.webm';
+import clipPensando from '../assets/wen/wen-pensando.webm';
+import clipHablando from '../assets/wen/wen-hablando.webm';
+
+const WEN_CLIPS = { reposo: clipReposo, escuchando: clipEscuchando, pensando: clipPensando, hablando: clipHablando };
 
 export const WEN_STATES = ['reposo', 'escuchando', 'pensando', 'hablando', 'error'];
 
@@ -245,28 +251,26 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
             draggable={false}
           />
         )) : (<>
-          {BASE_KEYS.map(estadoFoto => (
+          {Object.entries(WEN_CLIPS).map(([estadoClip, src]) => (
+            <video
+              key={estadoClip}
+              className={'wen-foto wen-clip' + (estadoClip === safeState ? ' activa' : '')}
+              src={src}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="auto"
+            />
+          ))}
+          {safeState === 'error' && (
             <img
-              key={estadoFoto}
-              className={'wen-foto foto-' + estadoFoto + (estadoFoto === 'base-' + safeState ? ' activa' : '')}
-              src={WEN_IMAGENES[estadoFoto]}
+              className="wen-foto activa"
+              src={WEN_IMAGENES['base-error'] || WEN_IMAGENES.error}
               alt=""
               draggable={false}
             />
-          ))}
-          <img
-            className={'wen-foto foto-parpadeo' + (parpadeo ? ' activa' : '')}
-            src={WEN_IMAGENES.parpadeo}
-            alt=""
-            draggable={false}
-          />
-          <img
-            className="wen-cabeza"
-            src={WEN_IMAGENES['cabeza-' + safeState] || WEN_IMAGENES['cabeza-reposo']}
-            alt=""
-            draggable={false}
-            style={{ opacity: parpadeo ? 0 : 1 }}
-          />
+          )}
         </>)}
       </span>
       <svg className="wen-capa" viewBox="0 0 120 120" aria-hidden="true">

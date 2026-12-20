@@ -997,7 +997,7 @@ export default function App() {
 
   const sendChat = useCallback(async (text, speak = false) => {
     const t = text.trim(); if (!t) return '';
-    setChat(c => [...c, { role: 'user', text: t }, { role: 'bot', text: tr('Pensando…', 'Thinking…'), typing: true }]);
+    setChat(c => [...c, { role: 'user', text: t }, { role: 'bot', text: tr('Trabajando…', 'Working…'), typing: true }]);
     // Mientras el modelo tarda, la espera se hace visible.
     const statusTimer = setTimeout(() => {
       setChat(c => c.map(m => m.typing
@@ -1290,7 +1290,7 @@ export default function App() {
       return () => clearTimeout(t);
     }
     if (wenState === 'pensando') {
-      const t = setTimeout(() => setWenMin('reposo'), 20000);
+      const t = setTimeout(() => setWenMin('reposo'), 120000);
       return () => clearTimeout(t);
     }
   }, [wenState]);
@@ -1405,7 +1405,7 @@ export default function App() {
                 {wenState === 'error' && wenFrase ? wenFrase
                   : wenState === 'escuchando' ? tr('Escuchando… pulsa el micrófono para enviar', 'Listening… tap the mic to send')
                   : wenState === 'pensando' ? tr('Pensando…', 'Thinking…')
-                  : wenState === 'hablando' ? tr('Hablando', 'Speaking')
+                  : wenState === 'hablando' ? tr('Respondiendo', 'Replying')
                   : tr('En línea', 'Online')}
               </div>
               <div className="call-actions">

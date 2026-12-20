@@ -2,6 +2,15 @@
 
 Todas las novedades de Barra, de la versión más reciente a la más antigua. Cada versión se publica también en [Releases](https://github.com/70ngas/Barra/releases), con su instalador.
 
+## Novedades en la 0.6.15
+
+- **Wen realista y animada:** nuevo retrato fotorealista de medio cuerpo con clips en bucle por estado —En línea, Escuchando, Trabajando y Respondiendo— que se funden sin corte y con el mismo fondo.
+- **Tarjeta de llamada:** clic en Wen en la barra abre su tarjeta grande con foto, estado en vivo y botones de micrófono, escribir y colgar; abrir cualquier panel la cierra.
+- **Wen actúa en tu PC:** hace clic por nombre, escribe, pulsa teclas, crea, abre, modifica y lee archivos del Escritorio, trae ventanas al frente, las cierra y lee la pantalla.
+- **Acciones seguras:** borrar va a la papelera, los clics destructivos piden confirmación y ante nombres ambiguos no pulsa nada.
+- **Sin razonamiento en voz alta:** el pensamiento interno de cualquier modelo nunca se dice ni se muestra.
+- **Ajustes ya no se cierra al seleccionar** la API o la URL y soltar el ratón fuera.
+
 ## Novedades en la 0.6.14
 
 - **Pensada para un PC modesto:** Whisper transcribe con 4 hilos como máximo y Barra solo consulta los módulos que están a la vista en la barra —clima, GitHub, cuotas, calendario, sistema y música dejan de trabajar en segundo plano si no los usas—.
