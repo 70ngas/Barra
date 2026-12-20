@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from '@tauri-apps/api/window';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GripVertical, Square, Type, Plus, Settings, X, Trash2, Bell, ArrowDownToLine, RefreshCw } from 'lucide-react';
+import { GripVertical, Square, Type, Plus, Settings, X, Trash2, Bell, ArrowDownToLine, RefreshCw, Mic, PhoneOff, Keyboard } from 'lucide-react';
 
 import { MODULES, DEFAULT_WIDGETS } from './modules.js';
 import { buildAgendaItems } from './utils/agenda.js';
@@ -119,6 +119,7 @@ export default function App() {
   // La burbuja no se monta ni desmonta al cambiar de estado: solo cambia su cara,
   // para que no parpadee cuando pasa de hablar a escuchar o viceversa.
   const [bubbleVisible, setBubbleVisible] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false); // tarjeta abierta a mano: no se cierra sola
   // Frase corta que Wen dice dentro de su burbuja cuando algo falla (paso 5 del doc).
   const [wenFrase, setWenFrase] = useState('');
   const voiceCaptureRef = useRef(null);
@@ -565,38 +566,18 @@ export default function App() {
       if (gen !== layoutGenRef.current) return;
       // La burbuja de Wen vive fuera del dock: la ventana debe crecer mientras exista,
       // si no, el sistema la recorta y solo se ve una franja del avatar.
-      const burbuja = speaking || bubbleVisible || wenState !== 'reposo';
-      const height = panel ? 576 : picker ? 720 : settings ? 620 : hoverTip ? 150 : burbuja ? 190 : 96;
+      const burbuja = speaking || cardOpen || bubbleVisible || wenState !== 'reposo';
+      const height = panel ? 576 : picker ? 720 : settings ? 620 : hoverTip ? 150 : burbuja ? 560 : 96;
       const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
       const last = lastLayoutRef.current;
       if (last && last.width === width && last.height === height && last.x === x && last.y === y) return;
       lastLayoutRef.current = { width, height, x, y };
-      // Al cerrar un panel/modal la ventana se encoge animada a la vez
-      // que el panel sale: en instantáneo se veía en dos cuotas.
-      if (last && last.height >= 500 && height <= 190) {
-        const desde = last.height;
-        const inicio = performance.now();
-        const paso = async () => {
-          if (gen !== layoutGenRef.current) return;
-          const t = Math.min(1, (performance.now() - inicio) / 180);
-          const e = 1 - Math.pow(1 - t, 3);
-          const h = Math.round(desde + (height - desde) * e);
-          const yy = edge === 'bottom' ? Math.round(bottom - h) : monitorY;
-          try {
-            await w.setSize(new LogicalSize(width, h));
-            await w.setPosition(new LogicalPosition(x, yy));
-          } catch {}
-          if (t < 1) requestAnimationFrame(paso);
-        };
-        requestAnimationFrame(paso);
-        return;
-      }
       await w.setSize(new LogicalSize(width, height));
       await w.setPosition(new LogicalPosition(x, y));
     } catch (e) {
       if (panel || picker || settings) showToast(tr('No se pudo abrir: ', 'Could not open: ') + localizeError(e?.message || e, lang));
     }
-  }, [panel, picker, settings, hoverTip, speaking, bubbleVisible, wenState, edge, monitorIndex, lang]);
+  }, [panel, picker, settings, hoverTip, speaking, cardOpen, bubbleVisible, wenState, edge, monitorIndex, lang]);
 
   useEffect(() => { layoutWindow(); }, [layoutWindow, widgets]);
 
@@ -651,7 +632,7 @@ export default function App() {
     try {
       if (!winRef.current) return;
       const { width, x, y: monitorY, bottom } = await getWindowDims();
-      const alto = wenStateRef.current !== 'reposo' ? 190 : 96; // la burbuja necesita la ventana alta
+      const alto = wenStateRef.current !== 'reposo' ? 560 : 96; // la burbuja necesita la ventana alta
       const y = edge === 'bottom' ? Math.round(bottom - alto) : monitorY;
       await winRef.current.setSize(new LogicalSize(width, alto));
       await winRef.current.setPosition(new LogicalPosition(x, y));
@@ -1073,8 +1054,8 @@ export default function App() {
         try {
           const w = winRef.current || getCurrentWindow();
           const { width, x, y: monitorY, bottom } = await getWindowDims();
-          const y = edge === 'bottom' ? Math.round(bottom - 190) : monitorY;
-          await w.setSize(new LogicalSize(width, 190));
+          const y = edge === 'bottom' ? Math.round(bottom - 560) : monitorY;
+          await w.setSize(new LogicalSize(width, 560));
           await w.setPosition(new LogicalPosition(x, y));
         } catch {}
       }
@@ -1410,15 +1391,35 @@ export default function App() {
         )}
 
         <div className="dock-anchor">
-          {(bubbleVisible || wenState !== 'reposo' || speaking) && (
-            <div className={`speaking-bubble is-${wenState}` + (wenState === 'error' ? ' has-error' : '')}
+          {(cardOpen || bubbleVisible || wenState !== 'reposo' || speaking) && (
+            <div className={`speaking-bubble call-card is-${wenState}` + (wenState === 'error' ? ' has-error' : '')}
               role="status" aria-live="polite">
-              <WenAvatar size={72} estado={wenState} lang={lang} />
-              {wenState === 'error' && wenFrase ? (
-                <span className="bubble-frase">{wenFrase}</span>
-              ) : (
-                <span className="voice-bars" aria-hidden="true"><i /><i /><i /><i /></span>
-              )}
+              <WenAvatar size={240} estado={wenState} lang={lang} />
+              <div className="call-name">Wen</div>
+              <div className="call-status">
+                {wenState === 'error' && wenFrase ? wenFrase
+                  : wenState === 'escuchando' ? tr('Escuchando… pulsa el micrófono para enviar', 'Listening… tap the mic to send')
+                  : wenState === 'pensando' ? tr('Pensando…', 'Thinking…')
+                  : wenState === 'hablando' ? tr('Hablando', 'Speaking')
+                  : tr('En línea', 'Online')}
+              </div>
+              <div className="call-actions">
+                <button className={'call-btn' + (listening ? ' active' : '')} onClick={toggleVoice}
+                  onMouseDown={e => e.stopPropagation()}
+                  title={voiceLabel} aria-label={voiceLabel} aria-pressed={listening}>
+                  <Mic size={20} />
+                </button>
+                <button className="call-btn" onMouseDown={e => e.stopPropagation()}
+                  onClick={() => setPanel('asistente')}
+                  title={tr('Escribir', 'Type')} aria-label={tr('Escribir', 'Type')}>
+                  <Keyboard size={20} />
+                </button>
+                <button className="call-btn hangup" onMouseDown={e => e.stopPropagation()}
+                  onClick={() => { stopSpeech(); setCardOpen(false); setBubbleVisible(false); setWenMin('reposo'); }}
+                  title={tr('Colgar', 'Hang up')} aria-label={tr('Colgar', 'Hang up')}>
+                  <PhoneOff size={20} />
+                </button>
+              </div>
             </div>
           )}
           <div className={'dock' + (widgets.length >= 10 ? ' muchos' : '')} onMouseDown={startDrag} role="toolbar" aria-label={tr('Módulos de la barra', 'Bar modules')}
@@ -1438,7 +1439,7 @@ export default function App() {
               <span className="queued-count" aria-hidden="true">{queued}</span>
             </button>
           )}
-          <button className={'tile icon ' + (listening ? 'listening' : '')} onClick={toggleVoice}
+          <button className={'tile icon ' + (listening ? 'listening' : '')} onClick={() => setCardOpen(v => !v)}
             data-tauri-drag-region="false"
             onMouseDown={e => e.stopPropagation()}
             title={voiceLabel} aria-label={voiceLabel} aria-pressed={listening}>
