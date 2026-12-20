@@ -445,7 +445,7 @@ pub fn window_close_by_title(target: &str) -> Result<String, String> {
         let _ = EnumWindows(Some(collect), LPARAM(&mut search as *mut Search as isize));
         match search.found {
             Some((hwnd, title)) => {
-                PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0))
+                PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0))
                     .map_err(|e| e.to_string())?;
                 Ok(title)
             }
