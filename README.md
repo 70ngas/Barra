@@ -6,7 +6,7 @@
 
 Descarga el instalador (`Barra_0.6.14_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
 
-![Vista de Barra con sus módulos](docs/assets/hero.svg)
+![Vista de Barra con sus módulos](docs/assets/hero-wen-realista.png)
 
 ## English
 
@@ -22,7 +22,7 @@ Barra es una aplicación de escritorio que coloca una **barra inteligente** en e
 Los módulos muestran información **en vivo** y se pueden añadir, quitar y reordenar desde el botón `+`, arrastrando y soltando o con Ctrl+←/→.
 
 Su asistente, **Wen**, tiene un retrato 3D animado en el dock y en su panel —parpadea, mira al pensar, articula al hablar y se inclina atenta cuando le hablas—, memoria local de lo que le pides recordar, y responde por voz y por chat en español e inglés.
-![Wen en sus cinco estados](docs/assets/wen-estados.svg)
+![Wen en sus cinco estados](docs/assets/wen-estados-realista.png)
 Wen en sus cinco estados: reposo, escuchando, pensando, hablando y error.
 
 ## Novedades en la 0.6.14
