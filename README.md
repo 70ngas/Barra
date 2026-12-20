@@ -1,12 +1,10 @@
-![Barra](docs/assets/logo-header.svg)
-
 **Un dock flotante para Windows 10/11 que convive con tu barra de tareas y pone lo que consultas a diario en el borde de la pantalla.**
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white), ![Tauri](https://img.shields.io/badge/Tauri-2.12-24C8DB?logo=tauri&logoColor=white), ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white), ![Rust](https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=white), [![Stars](https://img.shields.io/github/stars/70ngas/Barra?style=social)](https://github.com/70ngas/Barra/stargazers) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 Descarga el instalador (`Barra_0.6.14_x64-setup.exe`) desde [Releases](https://github.com/70ngas/Barra/releases).
 
-![Vista de Barra con sus módulos](docs/assets/hero-wen-realista.png)
+![Vista de Barra con sus módulos](docs/assets/hero-wen-realista-v2.png)
 
 ## English
 
