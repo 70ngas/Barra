@@ -467,6 +467,10 @@ fn build_tool_schemas(lang: &str) -> Vec<serde_json::Value> {
                         "name": {
                             "type": "string",
                             "description": "Nombre visible del boton o control a pulsar"
+                        },
+                        "confirmed": {
+                            "type": "boolean",
+                            "description": "Solo true si el usuario ya confirmo explicitamente una accion destructiva (eliminar, borrar, cerrar sin guardar)"
                         }
                     }
                 }
@@ -1504,6 +1508,22 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
             if name.is_empty() {
                 return Err(if en { "control name required" } else { "falta el nombre del control" }.to_string());
             }
+            // Acciones destructivas: sin confirmacion explicita del usuario
+            // no se pulsa; Wen pregunta y vuelve a llamar con confirmed=true.
+            let confirmed = tool_call.function.arguments.get("confirmed")
+                .and_then(|v| v.as_bool()).unwrap_or(false);
+            let lower = name.to_lowercase();
+            const DESTRUCTIVE: &[&str] = &[
+                "eliminar", "borrar", "delete", "remove", "descartar", "discard",
+                "no guardar", "don't save", "vaciar", "formatear", "format",
+            ];
+            if !confirmed && DESTRUCTIVE.iter().any(|d| lower.contains(d)) {
+                return Ok(if en {
+                    format!("«{}» is destructive. Ask the user to confirm before clicking it; if they confirm, call ui_click again with confirmed=true.", name)
+                } else {
+                    format!("«{}» es destructivo. Pide confirmacion al usuario antes de pulsarlo; si confirma, vuelve a llamar a ui_click con confirmed=true.", name)
+                });
+            }
             match crate::apps::ui_click_by_name(&name) {
                 Ok(clicked) => Ok(if en {
                     format!("Clicked {}.", clicked)
@@ -1584,8 +1604,8 @@ pub async fn execute_tool(tool_call: &ToolCallInfo, lang: &str) -> Result<String
             if !path.exists() {
                 Ok(if en { format!("I cannot find {} on the Desktop.", safe.trim()) } else { format!("No encuentro {} en el Escritorio.", safe.trim()) })
             } else {
-                match std::fs::remove_file(&path) {
-                    Ok(()) => Ok(if en { format!("Deleted {}.", safe.trim()) } else { format!("Eliminado {}.", safe.trim()) }),
+                match crate::apps::recycle_file(&path) {
+                    Ok(()) => Ok(if en { format!("Moved {} to the recycle bin.", safe.trim()) } else { format!("Movido {} a la papelera.", safe.trim()) }),
                     Err(e) => Ok(format!("{}", e)),
                 }
             }

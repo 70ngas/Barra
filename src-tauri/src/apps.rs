@@ -138,8 +138,8 @@ pub fn ui_click_by_name(target: &str) -> Result<String, String> {
             .FindAll(TreeScope_Descendants, &condition)
             .map_err(|e| e.to_string())?;
         let count = elements.Length().map_err(|e| e.to_string())?;
-        let mut partial: Option<(String, windows::Win32::UI::Accessibility::IUIAutomationElement)> =
-            None;
+        let mut partials: Vec<(String, windows::Win32::UI::Accessibility::IUIAutomationElement)> =
+            Vec::new();
         for i in 0..count.min(2000) {
             let el = match elements.GetElement(i) {
                 Ok(el) => el,
@@ -160,16 +160,25 @@ pub fn ui_click_by_name(target: &str) -> Result<String, String> {
                 pattern.Invoke().map_err(|e| e.to_string())?;
                 return Ok(name);
             }
-            if partial.is_none() && name_norm.contains(&target_norm) {
-                partial = Some((name, el));
+            if name_norm.contains(&target_norm) {
+                partials.push((name, el));
             }
         }
-        if let Some((name, el)) = partial {
+        if partials.len() == 1 {
+            let (name, el) = partials.into_iter().next().unwrap();
             let pattern: IUIAutomationInvokePattern = el
                 .GetCurrentPatternAs(UIA_InvokePatternId)
                 .map_err(|_| format!("«{}» no se puede pulsar", name))?;
             pattern.Invoke().map_err(|e| e.to_string())?;
             return Ok(name);
+        }
+        if partials.len() > 1 {
+            let names: Vec<String> = partials.into_iter().map(|(n, _)| n).collect();
+            return Err(format!(
+                "hay varios controles que coinciden con «{}»: {}. No pulso ninguno; pide el nombre exacto",
+                target,
+                names.join(", ")
+            ));
         }
         Err(format!("no encontre ningun control llamado «{}» en la ventana activa", target))
     }
@@ -377,5 +386,30 @@ pub fn screen_read() -> Result<String, String> {
             }
         }
         Ok(format!("Ventana activa: {}. Controles visibles: {}", title, names.join(" | ")))
+    }
+}
+
+/// Mueve un archivo a la papelera de reciclaje (recuperable), nunca
+/// borrado definitivo.
+pub fn recycle_file(path: &std::path::Path) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::{
+        SHFileOperationW, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT,
+        SHFILEOPSTRUCTW,
+    };
+    let mut wide: Vec<u16> = path.to_string_lossy().encode_utf16().collect();
+    wide.push(0);
+    wide.push(0);
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(wide.as_ptr()),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT) as u16,
+        ..Default::default()
+    };
+    let result = unsafe { SHFileOperationW(&mut op) };
+    if result == 0 && !op.fAnyOperationsAborted.as_bool() {
+        Ok(())
+    } else {
+        Err(format!("no se pudo mover a la papelera (codigo {})", result))
     }
 }
