@@ -1566,7 +1566,8 @@ export default function App() {
       <AnimatePresence>
         {picker && (
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={e => { if (e.target === e.currentTarget) setPicker(false); }}>
+            onMouseDown={e => { e.currentTarget.dataset.down = e.target === e.currentTarget ? '1' : ''; }}
+            onClick={e => { if (e.target === e.currentTarget && e.currentTarget.dataset.down) setPicker(false); }}>
             <motion.div ref={dialogRef} className="modal picker"
               role="dialog" aria-modal="true" aria-label={tr('Módulos', 'Modules')}
               initial={{ opacity: 0, scale: 0.94, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -1609,7 +1610,8 @@ export default function App() {
       <AnimatePresence>
         {settings && (
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={e => { if (e.target === e.currentTarget) setSettings(false); }}>
+            onMouseDown={e => { e.currentTarget.dataset.down = e.target === e.currentTarget ? '1' : ''; }}
+            onClick={e => { if (e.target === e.currentTarget && e.currentTarget.dataset.down) setSettings(false); }}>
             <motion.div ref={dialogRef} className="modal"
               role="dialog" aria-modal="true" aria-label={t(lang, 'settingsTitle')}
               initial={{ opacity: 0, scale: 0.94, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
