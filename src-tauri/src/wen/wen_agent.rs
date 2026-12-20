@@ -2071,6 +2071,33 @@ fn looks_like_tool_error(err: &str) -> bool {
 /// caracteres invisibles de ancho cero y rachas de puntuacion que se
 /// ven como basura en la burbuja y suenan peor al leerlos en voz alta.
 fn sanitize_answer(s: &str) -> String {
+    // Algunos modelos (gpt-oss) sueltan su razonamiento en el contenido:
+    // bloques <think>...</think> o canales harmony. Nunca debe leerse
+    // en voz alta ni mostrarse; solo queda la respuesta final.
+    let mut cleaned = s.to_string();
+    for (open, close) in [("<think>", "</think>"), ("<thinking>", "</thinking>")] {
+        while let Some(start) = cleaned.find(open) {
+            match cleaned[start..].find(close) {
+                Some(end) => {
+                    let end = start + end + close.len();
+                    cleaned.replace_range(start..end, " ");
+                }
+                None => {
+                    cleaned.truncate(start);
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(pos) = cleaned.rfind("<|channel|>final") {
+        if let Some(msg) = cleaned[pos..].find("<|message|>") {
+            cleaned = cleaned[pos + msg + "<|message|>".len()..].to_string();
+        }
+    }
+    for marker in ["<|channel|>analysis", "<|channel|>commentary", "<|message|>", "<|end|>", "<|start|>", "<|return|>"] {
+        cleaned = cleaned.replace(marker, " ");
+    }
+    let s = cleaned.as_str();
     let mut out = String::with_capacity(s.len());
     let mut last_was_space = false;
     let mut punct_run = 0usize;
