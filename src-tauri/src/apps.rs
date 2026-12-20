@@ -413,3 +413,43 @@ pub fn recycle_file(path: &std::path::Path) -> Result<(), String> {
         Err(format!("no se pudo mover a la papelera (codigo {})", result))
     }
 }
+
+/// Cierra la ventana cuyo titulo contenga el texto (WM_CLOSE, como la X).
+pub fn window_close_by_title(target: &str) -> Result<String, String> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, IsWindowVisible, PostMessageW, WM_CLOSE,
+    };
+    struct Search {
+        target: String,
+        found: Option<(HWND, String)>,
+    }
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let search = &mut *(lparam.0 as *mut Search);
+        if IsWindowVisible(hwnd).as_bool() {
+            let mut buf = [0u16; 512];
+            let len = GetWindowTextW(hwnd, &mut buf);
+            if len > 0 {
+                let title = String::from_utf16_lossy(&buf[..len as usize]);
+                if title.to_lowercase().contains(&search.target) {
+                    search.found = Some((hwnd, title));
+                    return BOOL(0);
+                }
+            }
+        }
+        BOOL(1)
+    }
+    let mut search = Search { target: target.trim().to_lowercase(), found: None };
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut search as *mut Search as isize));
+        match search.found {
+            Some((hwnd, title)) => {
+                PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0))
+                    .map_err(|e| e.to_string())?;
+                Ok(title)
+            }
+            None => Err(format!("no encontre ninguna ventana con «{}»", target)),
+        }
+    }
+}
