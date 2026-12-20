@@ -33,7 +33,11 @@ pub struct AiConfig {
     pub stt_base_url: String,
     pub stt_api_key: String,
     pub language: String,
+    // Legado: se conserva para migrar configs antiguas; la voz efectiva
+    // sale de tts_voice_es / tts_voice_en según el idioma que se hable.
     pub tts_voice: String,
+    pub tts_voice_es: String,
+    pub tts_voice_en: String,
     pub tts_rate: String,
     pub tts_pitch: String,
 }
@@ -49,6 +53,8 @@ impl Default for AiConfig {
             stt_api_key: String::new(),
             language: String::new(),
             tts_voice: "es-ES-XimenaNeural".into(),
+            tts_voice_es: "es-ES-XimenaNeural".into(),
+            tts_voice_en: "en-US-AriaNeural".into(),
             tts_rate: "-8%".into(),
             tts_pitch: "+0Hz".into(),
         }
@@ -70,6 +76,33 @@ fn write_ai_config(config: &AiConfig) -> Result<(), String> {
     std::fs::write(path, json).map_err(|e| e.to_string())
 }
 
+/// Rellena las voces por idioma desde la antigua `tts_voice` única.
+/// Una voz guardada del idioma contrario no se reutiliza: cada idioma
+/// cae a su voz natural por defecto.
+fn normalize_tts_voices(cfg: &mut AiConfig) {
+    let defaults = AiConfig::default();
+    let legacy = cfg.tts_voice.trim().to_string();
+    let fits = |voice: &str, lang: &str| {
+        voice.eq_ignore_ascii_case("browser")
+            || voice.to_ascii_lowercase().starts_with(&format!("{}-", lang))
+    };
+    if !fits(cfg.tts_voice_es.trim(), "es") {
+        cfg.tts_voice_es = if fits(&legacy, "es") {
+            legacy.clone()
+        } else {
+            defaults.tts_voice_es
+        };
+    }
+    if !fits(cfg.tts_voice_en.trim(), "en") {
+        cfg.tts_voice_en = if fits(&legacy, "en") {
+            legacy.clone()
+        } else {
+            defaults.tts_voice_en
+        };
+    }
+    cfg.tts_voice = cfg.tts_voice_es.clone();
+}
+
 #[tauri::command]
 fn load_ai_config() -> AiConfig {
     let mut cfg = std::fs::read_to_string(config_path())
@@ -80,12 +113,14 @@ fn load_ai_config() -> AiConfig {
     if cfg.tts_voice.trim().is_empty() { cfg.tts_voice = defaults.tts_voice; }
     if cfg.tts_rate.trim().is_empty() { cfg.tts_rate = defaults.tts_rate; }
     if cfg.tts_pitch.trim().is_empty() { cfg.tts_pitch = defaults.tts_pitch; }
+    normalize_tts_voices(&mut cfg);
     let _ = write_ai_config(&cfg);
     cfg
 }
 
 #[tauri::command]
-fn save_ai_config(config: AiConfig) -> Result<(), String> {
+fn save_ai_config(mut config: AiConfig) -> Result<(), String> {
+    normalize_tts_voices(&mut config);
     write_ai_config(&config)
 }
 

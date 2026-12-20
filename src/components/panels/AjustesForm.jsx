@@ -235,10 +235,13 @@ export default function AjustesForm({
       <div className="aihint">
         {en ? 'Uses natural Edge voices locally and falls back to the browser voice if offline.' : 'Usa voces naturales de Edge y recurre a la voz del navegador como respaldo local.'}
       </div>
-      <select aria-label={en ? 'Voice' : 'Voz'} value={aiConfig.tts_voice || 'es-ES-XimenaNeural'} onChange={e => setAiConfig(c => ({ ...c, tts_voice: e.target.value }))}>
+      <select aria-label={en ? 'Voice in Spanish' : 'Voz en español'} value={aiConfig.tts_voice_es || aiConfig.tts_voice || 'es-ES-XimenaNeural'} onChange={e => setAiConfig(c => ({ ...c, tts_voice_es: e.target.value }))}>
         <option value="es-ES-XimenaNeural">Ximena · natural (es-ES)</option>
         <option value="es-ES-ElviraNeural">{en ? 'Elvira · warm (es-ES)' : 'Elvira · cálida (es-ES)'}</option>
         <option value="es-ES-AlvaroNeural">{en ? 'Álvaro · deep (es-ES)' : 'Álvaro · grave (es-ES)'}</option>
+        <option value="browser">{en ? 'Browser voice only' : 'Solo voz del navegador'}</option>
+      </select>
+      <select aria-label={en ? 'Voice in English' : 'Voz en inglés'} value={aiConfig.tts_voice_en || 'en-US-AriaNeural'} onChange={e => setAiConfig(c => ({ ...c, tts_voice_en: e.target.value }))}>
         <option value="en-US-AriaNeural">Aria · natural (en-US)</option>
         <option value="en-GB-SoniaNeural">Sonia · natural (en-GB)</option>
         <option value="browser">{en ? 'Browser voice only' : 'Solo voz del navegador'}</option>

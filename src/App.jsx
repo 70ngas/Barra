@@ -185,7 +185,7 @@ export default function App() {
     return Array.isArray(saved) ? saved : [];
   });
   const [notes, setNotes] = useState(() => load('notes', ''));
-  const [aiConfig, setAiConfig] = useState({ api_key: '', base_url: '', model: '', stt_model: '', stt_base_url: '', stt_api_key: '', language: '', tts_voice: 'es-ES-XimenaNeural', tts_rate: '-8%', tts_pitch: '+0Hz' });
+  const [aiConfig, setAiConfig] = useState({ api_key: '', base_url: '', model: '', stt_model: '', stt_base_url: '', stt_api_key: '', language: '', tts_voice: 'es-ES-XimenaNeural', tts_voice_es: 'es-ES-XimenaNeural', tts_voice_en: 'en-US-AriaNeural', tts_rate: '-8%', tts_pitch: '+0Hz' });
   // Los servidores locales no piden clave: lo imprescindible es la URL y un modelo elegido.
   const aiReady = !!(String(aiConfig.base_url || '').trim() && String(aiConfig.model || '').trim());
   const [aiModels, setAiModels] = useState([]);
@@ -1076,7 +1076,11 @@ export default function App() {
       const spoken = /No pude conectar con Wen|Could not reach Wen/.test(answer)
         ? spokenApiError(answer, lang)
         : answer;
-      const result = await speakText(spoken, lang);
+      const result = await speakText(spoken, lang, {
+        voice: (lang === 'en' ? aiConfig.tts_voice_en : aiConfig.tts_voice_es) || aiConfig.tts_voice || undefined,
+        rate: aiConfig.tts_rate || undefined,
+        pitch: aiConfig.tts_pitch || undefined
+      });
       if (result === 'native' || result === 'browser' || result === 'sapi') {
         // Estas rutas avisan del fin real del audio: la estimación sobra.
         clearTimeout(fallback);
@@ -1148,7 +1152,7 @@ export default function App() {
   const testVoice = async () => {
     const sample = tr('Hola, soy Wen. Ya puedo escucharte y responderte.', "Hi, I'm Wen. I can listen and reply now.");
     const res = await speakText(sample, lang, {
-      voice: aiConfig.tts_voice,
+      voice: (lang === 'en' ? aiConfig.tts_voice_en : aiConfig.tts_voice_es) || aiConfig.tts_voice || undefined,
       rate: aiConfig.tts_rate,
       pitch: aiConfig.tts_pitch
     });
@@ -1444,9 +1448,7 @@ export default function App() {
             data-tauri-drag-region="false"
             onMouseDown={e => e.stopPropagation()}
             title={voiceLabel} aria-label={voiceLabel} aria-pressed={listening}>
-            {listening
-              ? <Square size={14} fill="currentColor" />
-              : <WenAvatar size={26} mini estado="reposo" lang={lang} />}
+            <WenAvatar size={26} mini estado={listening ? 'escuchando' : wenState} lang={lang} />
           </button>
           <div className="sep" data-tauri-drag-region />
           <div className="widgets">

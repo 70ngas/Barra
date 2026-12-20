@@ -2137,6 +2137,30 @@ fn sanitize_answer(s: &str) -> String {
     out.trim().trim_end_matches(|c| c == '…' || c == ' ').to_string()
 }
 
+/// Detecta un monólogo interno colado en el contenido: algunos modelos
+/// de razonamiento piensan «en voz alta» dentro de `content` (sin
+/// etiquetas <think>) y, si se corta a mitad, eso llega como respuesta
+/// y se leería en voz alta tal cual. Los modelos piensan casi siempre
+/// en inglés aunque la conversación sea en español, por eso las marcas
+/// se buscan en inglés.
+fn leaked_reasoning(text: &str) -> bool {
+    let t = text.to_lowercase();
+    const MARKERS: &[&str] = &[
+        "the user wants",
+        "the user is asking",
+        "the user needs",
+        "let me re-read",
+        "let me think",
+        "i should try",
+        "i could try",
+        "i need to figure",
+        "wait, let me",
+        "i'll try a different",
+        "i should consider",
+    ];
+    MARKERS.iter().filter(|m| t.contains(**m)).count() >= 2
+}
+
 fn clean_phrase(s: &str) -> String {
     s.trim_matches(|c: char| {
         !c.is_alphanumeric() && c != ' ' && c != 'á' && c != 'é' && c != 'í'
@@ -2405,6 +2429,7 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
     let mut retried_without_tools = false;
     let mut retried_with_all_tools = false;
     let mut forced_action = false;
+    let mut reasoning_retried = false;
 
     // Cargar historial y añadir nuevo mensaje
     let mut messages: Vec<serde_json::Value> = load_chat_history();
@@ -2587,6 +2612,10 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
 
         // Respuesta final
         let mut content = msg["content"].as_str().unwrap_or("").trim().to_string();
+        let mut finish_reason = choice["finish_reason"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
 
         // El razonamiento (reasoning/reasoning_content) nunca es la
         // respuesta: no se muestra ni se lee en voz alta en ningun modelo.
@@ -2612,6 +2641,10 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
                 }
             };
             content = parsed["choices"][0]["message"]["content"].as_str().unwrap_or("").trim().to_string();
+            finish_reason = parsed["choices"][0]["finish_reason"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
         }
 
         if content.is_empty() {
@@ -2626,6 +2659,33 @@ pub async fn run(text: &str, lang: &str, city: &str, extra_context: &str) -> Wen
                 actions,
                 source: "error".into()
             };
+        }
+
+        // Si la respuesta viene cortada por el límite de tokens o es el
+        // razonamiento interno del modelo («The user wants me… I should
+        // try…»), no se lee en voz alta: se reintenta una vez pidiendo
+        // respuesta directa. El monólogo no entra en el historial, para
+        // no cebar la misma conducta en el siguiente turno.
+        if !reasoning_retried && (finish_reason == "length" || leaked_reasoning(&content)) {
+            reasoning_retried = true;
+            messages.push(serde_json::json!({
+                "role": "user",
+                "content": if en {
+                    "Your previous reply was cut off or was your internal reasoning, not an answer. Reply now directly to the user, briefly, without explaining your process."
+                } else {
+                    "Tu respuesta anterior se cortó o era tu razonamiento interno, no una respuesta. Responde ahora directamente al usuario, breve y sin explicar tu proceso."
+                }
+            }));
+            continue;
+        }
+        if leaked_reasoning(&content) {
+            answer = if en {
+                "Sorry, I got tangled up. Please ask me again."
+            } else {
+                "Perdón, me he liado. ¿Me lo repites?"
+            }
+            .into();
+            break;
         }
 
         // Un modelo pequeño a veces contesta "hecho" sin llamar a ninguna
@@ -2688,6 +2748,14 @@ mod tests {
             parse_text_tool_call(r#"{"name":"inventada","arguments":{}}"#).is_none(),
             "solo se aceptan herramientas reales"
         );
+    }
+
+    #[test]
+    fn leaked_reasoning_detects_internal_monologue_but_not_answers() {
+        let monologue = "The user wants me to open the folder. I should try a different approach. Wait, let me re-read the instructions";
+        assert!(leaked_reasoning(monologue));
+        assert!(!leaked_reasoning("Claro, te abro la carpeta Muse en el escritorio."));
+        assert!(!leaked_reasoning("I can open that folder for you now."));
     }
 
     #[test]

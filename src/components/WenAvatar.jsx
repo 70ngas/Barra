@@ -138,13 +138,93 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
     };
   }, [safeState, reduceMotion]);
 
-  const fotoActiva = parpadeo
-    ? 'parpadeo'
-    : safeState === 'pensando' && alterno
-      ? 'pensando2'
-      : safeState === 'hablando' && alterno
-        ? 'hablando2'
-        : safeState;
+  // Avatar por capas (tarjeta): fondo y cuerpo fijos en la base; solo la
+  // capa de la cabeza se mueve, con pivote en el cuello. NUNCA se rota la
+  // foto completa: el fondo debe quedarse quieto y el gesto verse en ella.
+  // Pasos: reposo cambia de ladeo cada ~3,2 s; escuchando asiente cada
+  // ~2,1 s; pensando balancea la cabeza; hablando cabecea con cada sílaba.
+  useEffect(() => {
+    if (mini || reduceMotion || !wrapRef.current) return;
+    let raf = 0;
+    let last = performance.now();
+    let tilt = 0;
+    let y = 0;
+    let nextAt = last + 3200;
+    let targetTilt = 0;
+    let nodStart = -1e9;
+    let beat = 0;
+    let prevLevel = 0;
+    let lastBeatAt = 0;
+    let ultimoNivelReal = 0;
+    const tick = now => {
+      const dt = Math.min(120, Math.max(1, now - last));
+      last = now;
+      let wantTilt = 0;
+      let wantY = 0;
+      if (safeState === 'reposo') {
+        if (now >= nextAt) {
+          const quieto = Math.random() < 0.25;
+          targetTilt = quieto ? 0 : (Math.random() * 3.2 - 1.6);
+          nextAt = now + 3200 + Math.random() * 600;
+        }
+        wantTilt = targetTilt;
+      } else if (safeState === 'escuchando') {
+        const nivel = Math.min(1, getMicLevel() * 2.2);
+        wantTilt = -0.5 - nivel * 1.1;
+        wantY = nivel * 1.2;
+        if (now >= nextAt) {
+          nodStart = now;
+          nextAt = now + 2100 + Math.random() * 500;
+        }
+        const fase = (now - nodStart) / 480;
+        if (fase >= 0 && fase < 1) {
+          const asentir = Math.sin(Math.PI * fase);
+          wantY += asentir * 3;
+          wantTilt += asentir * 1.2;
+        }
+      } else if (safeState === 'pensando') {
+        wantTilt = Math.sin(now / 2300) * 2;
+        wantY = Math.cos(now / 3100) * 0.8;
+      } else if (safeState === 'hablando') {
+        const level = getVoiceLevel();
+        if (level > 0.03) ultimoNivelReal = now;
+        if (level > 0.22 && prevLevel <= 0.22 && now - lastBeatAt > 170) {
+          beat = 1;
+          lastBeatAt = now;
+        }
+        prevLevel = level;
+        if (now - ultimoNivelReal >= 600 && now - lastBeatAt > 340) {
+          beat = Math.max(beat, 0.5);
+          lastBeatAt = now;
+        }
+        beat *= Math.exp(-dt / 140);
+        wantTilt = beat * 1.4 + Math.sin(now / 900) * 0.25;
+        wantY = -beat * 1.8;
+      }
+      const k = 1 - Math.exp(-dt / 90);
+      tilt += (wantTilt - tilt) * k;
+      y += (wantY - y) * k;
+      const el = wrapRef.current;
+      if (el) {
+        el.style.setProperty('--gest-tilt', tilt.toFixed(2) + 'deg');
+        el.style.setProperty('--gest-y', y.toFixed(2) + 'px');
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      const el = wrapRef.current;
+      if (el) {
+        el.style.setProperty('--gest-tilt', '0deg');
+        el.style.setProperty('--gest-y', '0px');
+      }
+    };
+  }, [safeState, reduceMotion, mini]);
+
+  const fotoActiva = parpadeo ? 'parpadeo' : safeState;
+  const BASE_KEYS = ['base-reposo', 'base-escuchando', 'base-pensando', 'base-hablando', 'base-error'];
+  const MINI_KEYS = ['reposo', 'escuchando', 'pensando', 'hablando', 'error', 'parpadeo'];
 
   return (
     <span
@@ -156,7 +236,7 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
       data-state={safeState}
     >
       <span className="wen-retrato" aria-hidden="true">
-        {(mini ? ['reposo', 'parpadeo'] : Object.keys(WEN_IMAGENES)).map(estadoFoto => (
+        {mini ? MINI_KEYS.map(estadoFoto => (
           <img
             key={estadoFoto}
             className={'wen-foto foto-' + estadoFoto + (estadoFoto === fotoActiva ? ' activa' : '')}
@@ -164,10 +244,32 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
             alt=""
             draggable={false}
           />
-        ))}
+        )) : (<>
+          {BASE_KEYS.map(estadoFoto => (
+            <img
+              key={estadoFoto}
+              className={'wen-foto foto-' + estadoFoto + (estadoFoto === 'base-' + safeState ? ' activa' : '')}
+              src={WEN_IMAGENES[estadoFoto]}
+              alt=""
+              draggable={false}
+            />
+          ))}
+          <img
+            className={'wen-foto foto-parpadeo' + (parpadeo ? ' activa' : '')}
+            src={WEN_IMAGENES.parpadeo}
+            alt=""
+            draggable={false}
+          />
+          <img
+            className="wen-cabeza"
+            src={WEN_IMAGENES['cabeza-' + safeState] || WEN_IMAGENES['cabeza-reposo']}
+            alt=""
+            draggable={false}
+            style={{ opacity: parpadeo ? 0 : 1 }}
+          />
+        </>)}
       </span>
-      {!mini && (
-        <svg className="wen-capa" viewBox="0 0 120 120" aria-hidden="true">
+      <svg className="wen-capa" viewBox="0 0 120 120" aria-hidden="true">
           <circle className="wen-aura" cx="60" cy="58" r="55" />
           <g className="wen-ondas">
             <path className="wen-onda" d="M24 58 Q17 65 24 72" />
@@ -176,8 +278,7 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
           <circle className="wen-punto" cx="44" cy="13" r="2.4" />
           <circle className="wen-punto wen-punto-2" cx="60" cy="13" r="2.4" />
           <circle className="wen-punto wen-punto-3" cx="76" cy="13" r="2.4" />
-        </svg>
-      )}
+      </svg>
     </span>
   );
 }

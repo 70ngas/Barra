@@ -140,7 +140,16 @@ fn number_words(n: u32) -> String {
     }
 }
 
-fn speakable(text: &str) -> String {
+fn speakable_for_lang(text: &str, lang: Option<&str>) -> String {
+    // Las horas solo se pasan a palabras en español; en inglés la voz
+    // neuronal ya lee «17:30» correctamente y no debe sonar en español.
+    let is_en = lang
+        .map(|l| l.trim().to_ascii_lowercase())
+        .map(|l| l == "en" || l.starts_with("en-"))
+        .unwrap_or(false);
+    if is_en {
+        return text.to_string();
+    }
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
     let mut i = 0;
@@ -235,6 +244,44 @@ fn run_edge_tts(args: &[&str]) -> Result<std::process::ExitStatus, String> {
     }
 }
 
+/// Elige la voz según el idioma que se va a hablar. Una voz del idioma
+/// contrario (guardada o pasada como override) nunca se usa: mandan la
+/// voz guardada de ese idioma y, si tampoco encaja, la predeterminada.
+/// «browser» se respeta en ambos idiomas (la trata el llamador).
+fn pick_voice(
+    voice_override: Option<&str>,
+    stored_es: &str,
+    stored_en: &str,
+    lang: Option<&str>,
+) -> String {
+    let is_en = lang
+        .map(|l| l.trim().to_ascii_lowercase())
+        .map(|l| l == "en" || l.starts_with("en-"))
+        .unwrap_or(false);
+    let prefix = if is_en { "en-" } else { "es-" };
+    let default_voice = if is_en {
+        "en-US-AriaNeural"
+    } else {
+        "es-ES-XimenaNeural"
+    };
+    let stored = if is_en { stored_en } else { stored_es }.trim();
+    let fits = |voice: &str| {
+        voice.eq_ignore_ascii_case("browser")
+            || voice.to_ascii_lowercase().starts_with(prefix)
+    };
+    let candidate = voice_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(stored);
+    if fits(candidate) {
+        return candidate.to_string();
+    }
+    if fits(stored) {
+        return stored.to_string();
+    }
+    default_voice.to_string()
+}
+
 /// Genera un mp3 con edge-tts y devuelve su ruta temporal.
 fn synth_to_mp3(
     text: &str,
@@ -243,7 +290,7 @@ fn synth_to_mp3(
     pitch_override: Option<&str>,
     lang_override: Option<&str>,
 ) -> Result<std::path::PathBuf, String> {
-    let spoken = speakable(text);
+    let spoken = speakable_for_lang(text, lang_override);
     let dir = voice_dir();
     clean_voice_dir();
     let stamp = std::time::SystemTime::now()
@@ -267,19 +314,15 @@ fn synth_to_mp3(
                 }
             })
     };
-    let default_voice = if lang_override == Some("en") {
-        "en-US-AriaNeural"
-    } else {
-        "es-ES-XimenaNeural"
-    };
-    let voice = pick(voice_override, &cfg.tts_voice, default_voice);
-    // Una voz guardada que ya no existe (p. ej. de un prototipo) cae a la
-    // predeterminada en vez de fallar y sonar la del navegador.
-    let voice = if voice.contains("Neural") || voice.eq_ignore_ascii_case("browser") {
-        voice
-    } else {
-        default_voice.to_string()
-    };
+    // Voz por idioma: una voz guardada que ya no existe (p. ej. de un
+    // prototipo) o del idioma contrario cae a la guardada de ese idioma
+    // o a la predeterminada, en vez de fallar y sonar la del navegador.
+    let voice = pick_voice(
+        voice_override,
+        &cfg.tts_voice_es,
+        &cfg.tts_voice_en,
+        lang_override,
+    );
     if voice.eq_ignore_ascii_case("browser") {
         return Err("browser-tts".into());
     }
@@ -377,8 +420,8 @@ pub async fn speak_external(
 
 /// Último respaldo local en Windows usando System.Speech (sin conexión ni navegador).
 #[tauri::command]
-pub async fn speak_sapi(text: String) -> Result<(), String> {
-    let spoken = speakable(&text);
+pub async fn speak_sapi(text: String, lang: Option<String>) -> Result<(), String> {
+    let spoken = speakable_for_lang(&text, lang.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
         let dir = voice_dir();
         let stamp = std::time::SystemTime::now()
@@ -427,13 +470,41 @@ mod tests {
 
     #[test]
     fn speakable_converts_times() {
-        assert_eq!(speakable("Son las 17:30."), "Son las diecisiete y treinta.");
-        assert_eq!(speakable("A las 09:00"), "A las nueve y cero");
+        assert_eq!(speakable_for_lang("Son las 17:30.", None), "Son las diecisiete y treinta.");
+        assert_eq!(speakable_for_lang("A las 09:00", Some("es")), "A las nueve y cero");
     }
 
     #[test]
     fn speakable_keeps_other_text() {
-        assert_eq!(speakable("Hola mundo"), "Hola mundo");
+        assert_eq!(speakable_for_lang("Hola mundo", Some("es")), "Hola mundo");
+    }
+
+    #[test]
+    fn speakable_does_not_convert_times_in_english() {
+        assert_eq!(speakable_for_lang("At 17:30", Some("en")), "At 17:30");
+        assert_eq!(
+            speakable_for_lang("Son las 17:30", Some("es")),
+            "Son las diecisiete y treinta"
+        );
+    }
+
+    #[test]
+    fn pick_voice_uses_the_voice_of_the_spoken_language() {
+        let es = "es-ES-XimenaNeural";
+        let en = "en-US-AriaNeural";
+        // Sin override manda la guardada del idioma que se habla.
+        assert_eq!(pick_voice(None, es, en, Some("es")), es);
+        assert_eq!(pick_voice(None, es, en, Some("en")), en);
+        // Un override del idioma contrario se ignora, no se lee con acento.
+        assert_eq!(pick_voice(Some(es), es, en, Some("en")), en);
+        assert_eq!(pick_voice(Some(en), es, en, Some("es")), es);
+        // Un override del idioma correcto sí se respeta.
+        assert_eq!(
+            pick_voice(Some("es-ES-ElviraNeural"), es, en, Some("es")),
+            "es-ES-ElviraNeural"
+        );
+        // «browser» se respeta en ambos idiomas.
+        assert_eq!(pick_voice(Some("browser"), es, en, Some("en")), "browser");
     }
 
     #[test]

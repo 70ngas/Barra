@@ -204,5 +204,8 @@ test('sentenceVoice ajusta el registro segun la frase', () => {
   assert.equal(sentenceVoice('¿Vienes?').pitch, '+4Hz');
   assert.equal(sentenceVoice('¡Vamos!').rate, '-3%');
   assert.deepEqual(sentenceVoice('Vale.'), {});
-  assert.equal(sentenceVoice('¿Vienes?', { pitch: '+1Hz' }).pitch, '+1Hz');
+  // La entonación se suma sobre el ajuste base, no lo sustituye.
+  assert.equal(sentenceVoice('¿Vienes?', { pitch: '+1Hz' }).pitch, '+5Hz');
+  assert.equal(sentenceVoice('¿Vienes?', { pitch: '+0Hz' }).pitch, '+4Hz');
+  assert.equal(sentenceVoice('¡Vamos!', { rate: '-8%' }).rate, '-11%');
 });

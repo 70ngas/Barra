@@ -196,6 +196,7 @@ export function stopMicLevel() {
  * avatar usa su cadencia de respaldo. */
 let voiceCtx = null;
 let voiceAnalyser = null;
+let voiceGain = null;
 let voiceData = null;
 
 export function getVoiceLevel() {
@@ -213,7 +214,7 @@ export function getVoiceLevel() {
   }
 }
 
-function hookVoiceAnalyser(audio) {
+async function hookVoiceAnalyser(audio) {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
@@ -223,11 +224,22 @@ function hookVoiceAnalyser(audio) {
       voiceAnalyser.fftSize = 512;
       voiceAnalyser.smoothingTimeConstant = 0.55;
       voiceData = new Uint8Array(voiceAnalyser.fftSize);
-      voiceAnalyser.connect(voiceCtx.destination);
+      // La cadena pasa por una ganancia para fundir la entrada: sin ella
+      // el arranque abrupto del MP3 suena a click/interferencia.
+      voiceGain = voiceCtx.createGain();
+      voiceAnalyser.connect(voiceGain);
+      voiceGain.connect(voiceCtx.destination);
     }
-    if (voiceCtx.state === 'suspended') voiceCtx.resume().catch(() => {});
+    // Esperar a que el contexto esté en marcha ANTES de dar play: si el
+    // elemento suena mientras el contexto sigue suspendido, el WebAudio
+    // se come el principio y al reanudarse entra roto, con interferencia.
+    if (voiceCtx.state === 'suspended') await voiceCtx.resume().catch(() => {});
     const source = voiceCtx.createMediaElementSource(audio);
     source.connect(voiceAnalyser);
+    const t = voiceCtx.currentTime;
+    voiceGain.gain.cancelScheduledValues(t);
+    voiceGain.gain.setValueAtTime(0, t);
+    voiceGain.gain.linearRampToValueAtTime(1, t + 0.045);
   } catch {}
 }
 
@@ -245,7 +257,7 @@ async function playInApp(b64, { waitEnd = false, final = true } = {}) {
     if (voiceUrl) { URL.revokeObjectURL(voiceUrl); voiceUrl = null; }
     voiceUrl = URL.createObjectURL(base64ToBlob(b64, 'audio/mpeg'));
     voiceAudio = new Audio(voiceUrl);
-    hookVoiceAnalyser(voiceAudio);
+    await hookVoiceAnalyser(voiceAudio);
     const gen = ++speechGen;
     const ended = new Promise(resolve => {
       voiceAudio.onended = () => { if (final) emitSpeech(false, gen); resolve(true); };
@@ -287,8 +299,16 @@ export function splitSentences(text) {
  */
 export function sentenceVoice(sentence, voice = {}) {
   const text = String(sentence || '').trim();
-  if (text.endsWith('?')) return { ...voice, pitch: voice?.pitch || '+4Hz' };
-  if (text.endsWith('!')) return { ...voice, rate: voice?.rate || '-3%' };
+  // Suma sobre el ajuste base en vez de sustituirlo: Ajustes siempre pasa
+  // pitch/rate (p. ej. '+0Hz'), y sustituir solo si falta dejaba la
+  // entonación de pregunta/exclamación sin efecto.
+  const shift = (value, suffix, delta) => {
+    const base = parseFloat(String(value || '').replace(suffix, ''));
+    const n = (Number.isFinite(base) ? base : 0) + delta;
+    return `${n > 0 ? '+' : ''}${Math.round(n)}${suffix}`;
+  };
+  if (text.endsWith('?')) return { ...voice, pitch: shift(voice?.pitch, 'Hz', 4) };
+  if (text.endsWith('!')) return { ...voice, rate: shift(voice?.rate, '%', -3) };
   return voice;
 }
 
@@ -457,7 +477,7 @@ export async function speakText(text, lang = 'es', voice = {}) {
   try {
     const gen = ++speechGen;
     emitSpeech(true, gen);
-    await invoke('speak_sapi', { text: spoken });
+    await invoke('speak_sapi', { text: spoken, lang });
     emitSpeech(false, gen);
     return 'sapi';
   } catch {

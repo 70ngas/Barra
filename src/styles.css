@@ -376,14 +376,45 @@ body {
 @keyframes wen-aura { 0%, 100% { transform: scale(1); opacity: 0.2; } 50% { transform: scale(1.06); opacity: 0.55; } }
 @keyframes wen-pulso { from { opacity: 0.2; } to { opacity: 0.95; } }
 
-/* Cara en miniatura en el botón de voz: recorte cerrado a la cara. */
+/* Cara en miniatura en el botón de voz: recorte cerrado a la cara.
+   También se anima por estado (escucha/habla/piensa): una sola foto
+   visible a la vez y el aura reactivo; las ondas y los puntos, a este
+   tamaño, solo serían ruido. */
 .wen-avatar.mini { animation: none; display: block; }
 .wen-avatar.mini .wen-retrato { inset: 0; }
 .wen-avatar.mini .wen-foto {
-  opacity: 1;
+  opacity: 0;
   transform: scale(1.65);
   transform-origin: 50% 38%;
 }
+.wen-avatar.mini .wen-foto.activa { opacity: 1; }
+.wen-avatar.mini .wen-ondas,
+.wen-avatar.mini .wen-punto { display: none; }
+
+/* Avatar por capas de la tarjeta: fondo y cuerpo quietos en la base; solo
+   la cabeza (recorte con transparencia sobre la misma foto) se mueve,
+   pivotando en el cuello (50% 54%). Nunca se rota la foto completa. */
+.wen-cabeza {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+  transform-origin: 50% 54%;
+  transform: rotate(var(--gest-tilt, 0deg)) translateY(var(--gest-y, 0px));
+  transition: opacity 0.06s linear;
+  will-change: transform;
+}
+/* La retrato grande no se desplaza: sin balanceos ni flotación de la
+   imagen completa; el gesto vive solo en la capa de la cabeza. */
+.wen-avatar:not(.mini) { animation: none; }
+.wen-avatar:not(.mini) .wen-retrato { animation: none !important; transform: none !important; }
+.wen-avatar:not(.mini) .wen-foto { animation: none !important; }
+.call-card .wen-avatar,
+.call-card.is-escuchando .wen-avatar,
+.call-card.is-hablando .wen-avatar { animation: none; }
 
 /* Dock styling - dynamic width based on widgets */
 .dock {
@@ -819,130 +850,9 @@ h3 {
   padding: 2px 8px;
 }
 
-/* ── Cara de Wen ───────────────────────────────────────────── */
-.face {
-  display: block;
-  flex-shrink: 0;
-  overflow: visible;
-  filter: drop-shadow(0 0 5px rgba(96, 165, 250, 0.12));
-  transition: filter 0.45s ease;
-}
-
-.face.mood-thinking { filter: drop-shadow(0 0 8px rgba(96, 165, 250, 0.35)); }
-.face.mood-listening { filter: drop-shadow(0 0 9px rgba(239, 68, 68, 0.32)); }
-.face.mood-alert { filter: drop-shadow(0 0 9px rgba(251, 191, 36, 0.32)); }
-.face.mood-happy { filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.26)); }
-.face.mood-talking { filter: drop-shadow(0 0 11px var(--accent-glow)); }
-.face.mood-talking .face-bg { stroke: var(--accent); stroke-width: 1.1; }
-.face.mood-talking .face-breathe { animation-duration: 2.8s; }
-.face.mood-talking .face-tilt { animation: face-nod 1.3s ease-in-out infinite; }
-.face.mood-talking .face-eye { transform: scaleY(0.94); }
-.face.mood-talking .face-brow { animation: face-brow 2.6s ease-in-out infinite; }
-@keyframes face-nod {
-  0%, 100% { transform: rotate(1deg) translateY(0); }
-  50% { transform: rotate(3deg) translateY(0.5px); }
-}
-@keyframes face-brow {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-0.3px); }
-}
-
-.face-waves {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.3;
-  stroke-linecap: round;
-}
-.face-wave { opacity: 0.3; animation: face-wave 0.9s ease-in-out infinite alternate; }
-.face-wave-2 { animation-delay: 0.25s; }
-@keyframes face-wave {
-  from { opacity: 0.2; }
-  to { opacity: 0.95; }
-}
-
-.face-bg {
-  fill: var(--face-bg);
-  stroke: var(--face-ring);
-  stroke-width: 0.7;
-  transition: stroke 0.4s ease;
-}
-
-.face-breathe {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: face-breathe 5s ease-in-out infinite;
-}
-
-@keyframes face-breathe {
-  0%, 100% { transform: scale(1) translateY(0); }
-  50% { transform: scale(1.015) translateY(-0.4px); }
-}
-
-.face-tilt {
-  transform-box: fill-box;
-  transform-origin: 50% 62%;
-  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.face-eye {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 0.09s ease-out;
-}
-
-.face-eye.blink { transform: scaleY(0.06); }
-
-.face-sclera { fill: var(--face-sclera); }
-.face-iris-color { fill: var(--face-iris); }
-.face-pupil { fill: var(--face-pupil); }
-.face-glint { fill: #ffffff; opacity: 0.9; }
-.face-glint-2 { opacity: 0.5; }
-.face-lid {
-  fill: none;
-  stroke: var(--face-line);
-  stroke-width: 0.7;
-  stroke-linecap: round;
-  opacity: 0.55;
-}
-.face-sheen { fill: #ffffff; opacity: 0.05; }
-.face-cheek { fill: var(--face-blush); }
-.face-aura {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 0.6;
-  opacity: 0.12;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.face.mood-talking .face-aura {
-  opacity: 0.55;
-  animation: face-aura 1.6s ease-in-out infinite;
-}
-@keyframes face-aura {
-  0%, 100% { transform: scale(1); opacity: 0.28; }
-  50% { transform: scale(1.07); opacity: 0.6; }
-}
-
-.face-brow {
-  fill: none;
-  stroke: var(--face-line);
-  stroke-width: 1.15;
-  stroke-linecap: round;
-  opacity: 0.85;
-}
-
-.face-mouth {
-  fill: none;
-  stroke: var(--face-line);
-  stroke-linecap: round;
-}
-
-.face-mouth-open { fill: var(--face-mouth); }
 
 @media (prefers-reduced-motion: reduce) {
-  .face-breathe { animation: none; }
-  .face-wave { animation: none !important; opacity: 0.7 !important; }
-  .face-aura, .face.mood-talking .face-tilt, .face.mood-talking .face-brow, .voice-bars i {
+  .voice-bars i {
     animation: none !important;
   }
   .wen-avatar, .wen-aura, .wen-onda, .wen-punto,
@@ -955,9 +865,6 @@ h3 {
   .wen-aura { opacity: 0.45; }
   /* Sin seguimiento del micro: aura quieta aunque el estado sea escuchando */
   .wen-avatar.estado-escuchando .wen-aura { transform: none; opacity: 0.45; stroke-width: 1; }
-  .face.mood-talking .face-aura { opacity: 0.4; }
-  .face-eye { transition: none; }
-  .face-tilt { transition: none; }
   /* Fuerza estilos finales: !important prevalece sobre los estilos inline de Framer Motion */
   .panel, .modal, .overlay, .toast, .assistant-tip, .speaking-bubble, .tile {
     animation: none !important;
