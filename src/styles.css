@@ -2047,3 +2047,29 @@ a:focus-visible {
     color: Highlight !important;
   }
 }
+
+/* Tarjeta de llamada de Wen: foto grande, nombre, estado y botones
+   redondos como una videollamada actual. */
+.speaking-bubble.call-card {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 20px 18px;
+  border-radius: 24px;
+}
+.call-card .wen-avatar { border-radius: 18px; overflow: hidden; }
+.call-name { font-size: 17px; font-weight: 600; color: var(--text); }
+.call-status { font-size: 12.5px; color: var(--text); opacity: 0.75; min-height: 16px; text-align: center; max-width: 240px; }
+.call-actions { display: flex; gap: 14px; margin-top: 4px; }
+.call-btn {
+  width: 48px; height: 48px; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text); cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.call-btn:hover { transform: scale(1.06); background: rgba(255, 255, 255, 0.16); }
+.call-btn.active { background: rgba(56, 189, 248, 0.35); border-color: rgba(56, 189, 248, 0.7); }
+.call-btn.hangup { background: rgba(239, 68, 68, 0.85); border-color: rgba(239, 68, 68, 0.9); color: #fff; }
+.call-btn.hangup:hover { background: rgba(220, 38, 38, 0.95); }

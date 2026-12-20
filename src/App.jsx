@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from '@tauri-apps/api/window';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GripVertical, Square, Type, Plus, Settings, X, Trash2, Bell, ArrowDownToLine, RefreshCw } from 'lucide-react';
+import { GripVertical, Square, Type, Plus, Settings, X, Trash2, Bell, ArrowDownToLine, RefreshCw, Mic, PhoneOff, Keyboard } from 'lucide-react';
 
 import { MODULES, DEFAULT_WIDGETS } from './modules.js';
 import { buildAgendaItems } from './utils/agenda.js';
@@ -566,14 +566,14 @@ export default function App() {
       // La burbuja de Wen vive fuera del dock: la ventana debe crecer mientras exista,
       // si no, el sistema la recorta y solo se ve una franja del avatar.
       const burbuja = speaking || bubbleVisible || wenState !== 'reposo';
-      const height = panel ? 576 : picker ? 720 : settings ? 620 : hoverTip ? 150 : burbuja ? 190 : 96;
+      const height = panel ? 576 : picker ? 720 : settings ? 620 : hoverTip ? 150 : burbuja ? 470 : 96;
       const y = edge === 'bottom' ? Math.round(bottom - height) : monitorY;
       const last = lastLayoutRef.current;
       if (last && last.width === width && last.height === height && last.x === x && last.y === y) return;
       lastLayoutRef.current = { width, height, x, y };
       // Al cerrar un panel/modal la ventana se encoge animada a la vez
       // que el panel sale: en instantáneo se veía en dos cuotas.
-      if (last && last.height >= 500 && height <= 190) {
+      if (last && last.height >= 500 && height <= 470) {
         const desde = last.height;
         const inicio = performance.now();
         const paso = async () => {
@@ -1411,14 +1411,34 @@ export default function App() {
 
         <div className="dock-anchor">
           {(bubbleVisible || wenState !== 'reposo' || speaking) && (
-            <div className={`speaking-bubble is-${wenState}` + (wenState === 'error' ? ' has-error' : '')}
+            <div className={`speaking-bubble call-card is-${wenState}` + (wenState === 'error' ? ' has-error' : '')}
               role="status" aria-live="polite">
-              <WenAvatar size={72} estado={wenState} lang={lang} />
-              {wenState === 'error' && wenFrase ? (
-                <span className="bubble-frase">{wenFrase}</span>
-              ) : (
-                <span className="voice-bars" aria-hidden="true"><i /><i /><i /><i /></span>
-              )}
+              <WenAvatar size={240} estado={wenState} lang={lang} />
+              <div className="call-name">Wen</div>
+              <div className="call-status">
+                {wenState === 'error' && wenFrase ? wenFrase
+                  : wenState === 'escuchando' ? tr('Escuchando…', 'Listening…')
+                  : wenState === 'pensando' ? tr('Pensando…', 'Thinking…')
+                  : wenState === 'hablando' ? tr('Hablando', 'Speaking')
+                  : tr('En línea', 'Online')}
+              </div>
+              <div className="call-actions">
+                <button className={'call-btn' + (listening ? ' active' : '')} onClick={toggleVoice}
+                  onMouseDown={e => e.stopPropagation()}
+                  title={voiceLabel} aria-label={voiceLabel} aria-pressed={listening}>
+                  <Mic size={20} />
+                </button>
+                <button className="call-btn" onMouseDown={e => e.stopPropagation()}
+                  onClick={() => setPanel('asistente')}
+                  title={tr('Escribir', 'Type')} aria-label={tr('Escribir', 'Type')}>
+                  <Keyboard size={20} />
+                </button>
+                <button className="call-btn hangup" onMouseDown={e => e.stopPropagation()}
+                  onClick={() => { stopSpeech(); setBubbleVisible(false); setWenMin('reposo'); }}
+                  title={tr('Colgar', 'Hang up')} aria-label={tr('Colgar', 'Hang up')}>
+                  <PhoneOff size={20} />
+                </button>
+              </div>
             </div>
           )}
           <div className={'dock' + (widgets.length >= 10 ? ' muchos' : '')} onMouseDown={startDrag} role="toolbar" aria-label={tr('Módulos de la barra', 'Bar modules')}
