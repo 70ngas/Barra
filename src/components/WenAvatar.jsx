@@ -38,6 +38,34 @@ const isState = v => WEN_STATES.includes(v);
  */
 export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', label, mini = false }) {
   const safeState = isState(estado) ? estado : 'reposo';
+
+  // Solo reproduce el clip visible y descarga los demas tras el fundido
+  // para no cargar la GPU con cuatro videos a la vez (PC modesto).
+  const clipRefs = useRef({});
+  useEffect(() => {
+    Object.entries(clipRefs.current).forEach(([estadoClip, el]) => {
+      if (!el) return;
+      if (estadoClip === safeState) {
+        if (!el.getAttribute('src')) { el.src = WEN_CLIPS[estadoClip]; }
+        el.play().catch(() => {});
+      } else if (!el.paused) { el.pause(); }
+    });
+    const t = setTimeout(() => {
+      Object.entries(clipRefs.current).forEach(([estadoClip, el]) => {
+        if (el && estadoClip !== safeState && el.getAttribute('src')) {
+          el.removeAttribute('src'); el.load();
+        }
+      });
+    }, 800);
+    return () => clearTimeout(t);
+  }, [safeState]);
+
+  // Al cerrar la tarjeta, descarga todo.
+  useEffect(() => () => {
+    Object.values(clipRefs.current).forEach(el => {
+      if (el) { el.pause(); el.removeAttribute('src'); el.load(); }
+    });
+  }, []);
   const text = label || (VOICE_LABELS[lang] || VOICE_LABELS.es)[safeState];
   const talking = safeState === 'hablando';
   const wrapRef = useRef(null);
@@ -254,13 +282,13 @@ export default function WenAvatar({ size = 72, estado = 'reposo', lang = 'es', l
           {Object.entries(WEN_CLIPS).map(([estadoClip, src]) => (
             <video
               key={estadoClip}
+              ref={el => { clipRefs.current[estadoClip] = el; }}
               className={'wen-foto wen-clip' + (estadoClip === safeState ? ' activa' : '')}
               src={src}
-              autoPlay
               loop
               muted
               playsInline
-              preload="auto"
+              preload="metadata"
             />
           ))}
           {safeState === 'error' && (

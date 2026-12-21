@@ -24,7 +24,8 @@
                         "x": 0,
                         "y": 0,
                         "shadow": false,
-                        "dragDropEnabled": false
+                        "dragDropEnabled": false,
+                        "additionalBrowserArgs": "--disable-gpu"
       }
     ],
     "security": {
