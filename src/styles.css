@@ -146,7 +146,7 @@ body {
   gap: 6px;
   padding: 5px 10px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 20px;
   background: var(--panel-bg);
   backdrop-filter: blur(14px) saturate(140%);
   box-shadow: var(--shadow-panel);
@@ -424,7 +424,7 @@ body {
   width: max-content;
   max-width: 100%;
   padding: 5px 8px;
-  border-radius: 18px;
+  border-radius: 20px;
   background: var(--dock-bg);
   box-shadow: none;
   overflow-x: auto;
@@ -765,7 +765,7 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 18px;
-  border-radius: 18px;
+  border-radius: 20px;
   background: var(--panel-bg);
   box-shadow: var(--shadow-panel);
   backdrop-filter: blur(32px) saturate(190%);
@@ -1964,7 +1964,7 @@ a:focus-visible {
   padding: 16px 20px 18px;
   border-radius: 24px;
 }
-.call-card .wen-avatar { border-radius: 18px; overflow: hidden; }
+.call-card .wen-avatar { border-radius: 20px; overflow: hidden; }
 .call-name { font-size: 17px; font-weight: 600; color: var(--text); }
 .call-status { font-size: 12.5px; color: var(--text); opacity: 0.75; min-height: 16px; text-align: center; max-width: 240px; }
 .call-actions { display: flex; gap: 14px; margin-top: 4px; }
